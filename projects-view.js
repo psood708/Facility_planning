@@ -263,13 +263,17 @@
     return words.every((w) => hay.includes(w));
   }
 
+  // A Step 3 value counts as filled once any part of it is entered ({min, max},
+  // {value, text}); false is an answer, so it counts.
+  const isFilled = (v) => (v !== null && typeof v === "object" ? Object.values(v).some(isFilled) : v !== null && v !== undefined && v !== "");
+
   const selectionText = (selected, total) => `${selected} of ${total} rooms selected`;
   const filterText = (shown, total) => (shown ? `Showing ${shown} of ${total} rooms` : "No rooms match this filter");
 
   const wizard = {
     STEP_TITLES, STEP_COUNT, stepIssues, marketChoices, primaryChoices, errorSummaryTitle, errorSummary, fieldError,
     stepperStates, stepStateLabel, stepAnnouncement, nextLabel, fieldId, describedBy,
-    groupByStage, roomMatches, selectionText, filterText,
+    groupByStage, roomMatches, selectionText, filterText, isFilled,
   };
 
   return { formatDate, daysText, deletionNotice, listSummary, projectList, resultsNotice, snapshotSummary, wizard };

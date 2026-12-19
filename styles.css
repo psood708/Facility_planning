@@ -415,7 +415,7 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   margin-bottom: var(--space-4);
 }
 .field-group + .field-group { margin-top: var(--space-5); }
-.field-group-title { font-size: var(--text-xs); font-weight: var(--weight-bold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin: 0 0 var(--space-3); padding-bottom: var(--space-1); border-bottom: 1px solid var(--border); }
+.field-group-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--ink); margin: 0 0 var(--space-3); }
 
 /* Units sit next to the value they qualify. */
 .input-unit { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; }
@@ -581,6 +581,18 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
 /* ---------------------------------------------------------------- step 3: parameters */
 .room-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1) var(--space-4); margin-bottom: var(--space-4); }
 .room-panel-head h3 { margin: 0; font-size: var(--text-lg); min-width: 0; }
+/* Room panels fold: the summary is the head (name, stage, filled count). */
+/* A flex summary drops the native marker, so the heading carries it as text. */
+details.room-panel > summary { cursor: pointer; list-style: none; }
+details.room-panel > summary::-webkit-details-marker { display: none; }
+details.room-panel:not([open]) > summary { margin-bottom: 0; }
+details.room-panel > summary h3::before { content: "▸ "; color: var(--accent-dark); }
+details.room-panel[open] > summary h3::before { content: "▾ "; }
+details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+.room-filled { font-variant-numeric: tabular-nums; }
+.optional-params { margin-top: var(--space-2); }
+.optional-params > summary { cursor: pointer; color: var(--accent-dark); font-weight: var(--weight-semibold); padding: var(--space-2) 0; }
+.optional-params[open] > summary { margin-bottom: var(--space-3); }
 .room-sub { color: var(--ink-soft); font-size: var(--text-sm); }
 .room-note {
   display: flex; gap: var(--space-2);
@@ -591,7 +603,6 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   margin-bottom: var(--space-4);
 }
 
-.jump-list { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
 
 /* ================================================================ notices */
 .notice { padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-sm); background: var(--neutral-bg); color: var(--ink); border-left: 4px solid var(--border-strong); margin: var(--space-3) 0; }

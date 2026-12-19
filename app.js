@@ -552,14 +552,14 @@ function yesNoSelect(id, value, onPick, describedBy) {
 
 // Every control gets a programmatic label (for/id) and its unit and notes via
 // aria-describedby; ids are unique per room (scope).
-function renderParamField(param, value, onChangeValue, scope) {
+function renderParamField(param, value, onChangeValue, scope, withNote = true) {
   const kind = resolveInputKind(param);
   const noteKey = intakeNoteKey(scope, param.id);
   const onChange = (v) => { intakeNotes.delete(noteKey); onChangeValue(v); };
   const fromPdf = intakeNotes.has(noteKey) ? h("span", { class: "field-note intake-from" }, intakeNotes.get(noteKey)) : null;
   const id = WizardView.fieldId(scope || "facility", param.id);
-  const hintId = param.notes ? id + "-hint" : null;
-  const hint = param.notes ? h("span", { class: "field-note", id: hintId }, param.notes) : null;
+  const hintId = param.notes && withNote ? id + "-hint" : null;
+  const hint = hintId ? h("span", { class: "field-note", id: hintId }, param.notes) : null;
 
   if (kind === "number-range") {
     // Group name = parameter (+ unit); the two inputs are labelled Min / Max.
@@ -618,14 +618,44 @@ function renderParamField(param, value, onChangeValue, scope) {
   return wrap;
 }
 
-// Parameters grouped under their category name.
-function paramGroups(params, valueOf, setValue, scope) {
+// Parameters some authority has a rule for (everything else is recorded, not
+// checked). DIM-001 and HVAC-001 are checked against room records.
+function checkedParamIds() {
+  return new Set(DATA.thresholds.map((t) => t.linked_param_id)
+    .concat(DATA.boolean_thresholds.map((b) => b.linked_param_id))
+    .concat(["DIM-001", "HVAC-001"]));
+}
+
+const isFilled = WizardView.isFilled;
+
+// Parameters grouped under their category name. Each parameter's note is shown
+// once per page (notesShown), not repeated in every room.
+function paramGroups(params, valueOf, setValue, scope, notesShown) {
   const grouped = {};
   params.forEach((p) => (grouped[p.category] = grouped[p.category] || []).push(p));
   return Object.keys(grouped).map((cat) => h("div", { class: "field-group" }, [
     h("h4", { class: "field-group-title" }, cat),
-    h("div", { class: "field-row" }, grouped[cat].map((p) => renderParamField(p, valueOf(p.id), (val) => setValue(p.id, val), scope))),
+    h("div", { class: "field-row" }, grouped[cat].map((p) => {
+      const first = !notesShown.has(p.id);
+      notesShown.add(p.id);
+      return renderParamField(p, valueOf(p.id), (val) => setValue(p.id, val), scope, first);
+    })),
   ]));
+}
+
+// Checked parameters first; the rest in one closed "Optional" section (open
+// when one of them already has a value, e.g. filled from a PDF).
+function splitParamGroups(params, valueOf, setValue, scope, notesShown) {
+  const checked = checkedParamIds();
+  const main = params.filter((p) => checked.has(p.id));
+  const optional = params.filter((p) => !checked.has(p.id));
+  const out = paramGroups(main, valueOf, setValue, scope, notesShown);
+  if (optional.length) {
+    out.push(h("details", { class: "optional-params", open: optional.some((p) => isFilled(valueOf(p.id))) ? "open" : null }, [
+      h("summary", {}, `Optional — recorded, not checked (${optional.length})`),
+    ].concat(paramGroups(optional, valueOf, setValue, scope, notesShown))));
+  }
+  return out;
 }
 
 function renderStep3() {
@@ -638,17 +668,8 @@ function renderStep3() {
   const roomParams = params.filter((p) => appliesAtNormalized(p) === "room");
   const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
 
-  const intro = h("div", { class: "panel" }, [
-    stepHead(n, "Fill in what you know and leave the rest blank. Nothing is guessed."),
-    selectedRooms.length > 1 ? h("nav", { "aria-label": "Rooms on this page" }, [
-      h("p", { class: "field-note" }, `${selectedRooms.length} rooms — jump to:`),
-      h("ul", { class: "jump-list" }, selectedRooms.map((room) => h("li", {}, h("button", {
-        type: "button", class: "link-button",
-        onclick: () => { const t = document.getElementById("room-title-" + room.id); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } },
-      }, room.name)))),
-    ]) : null,
-  ]);
-  root.appendChild(intro);
+  root.appendChild(h("div", { class: "panel" }, stepHead(n, "Fill in what you know and leave the rest blank. Nothing is guessed. Optional values are recorded but not checked.")));
+  const notesShown = new Set();
 
   if (facilityParams.length) {
     root.appendChild(h("section", { class: "panel", "aria-labelledby": "facility-params-title" }, [
@@ -656,22 +677,31 @@ function renderStep3() {
         h("h3", { id: "facility-params-title" }, "Facility-wide parameters"),
         h("span", { class: "room-sub" }, "Entered once for the whole facility"),
       ]),
-    ].concat(paramGroups(facilityParams, (id) => state.facilityValues[id], (id, val) => (state.facilityValues[id] = val), "facility"))));
+    ].concat(splitParamGroups(facilityParams, (id) => state.facilityValues[id], (id, val) => (state.facilityValues[id] = val), "facility", notesShown))));
   }
 
   if (!selectedRooms.length) {
     root.appendChild(h("div", { class: "panel" }, h("p", { class: "empty-hint" }, "No rooms selected — go back to Step 2 to choose the rooms to assess.")));
   }
 
-  selectedRooms.forEach((room) => {
+  // One fold-out panel per room, the first open; its summary says how many
+  // checked values are filled and updates as the planner types.
+  const checked = checkedParamIds();
+  selectedRooms.forEach((room, i) => {
     state.roomValues[room.id] = state.roomValues[room.id] || {};
     const values = state.roomValues[room.id];
     const titleId = "room-title-" + room.id;
-    const section = h("section", { class: "panel room-panel", "aria-labelledby": titleId });
-    section.appendChild(h("div", { class: "room-panel-head" }, [
+    const counted = ["DIM-001"].concat(roomParams.filter((p) => p.id !== "DIM-001" && checked.has(p.id) && (!PARAM_ROOM_FILTERS[p.id] || PARAM_ROOM_FILTERS[p.id](room))).map((p) => p.id));
+    const filledText = () => `${counted.filter((id) => isFilled(values[id])).length} of ${counted.length} filled`;
+    const filled = h("span", { class: "room-filled" }, filledText());
+    const section = h("details", { class: "panel room-panel", open: i === 0 ? "open" : null });
+    section.appendChild(h("summary", { class: "room-panel-head" }, [
       h("h3", { id: titleId }, room.name),
-      h("span", { class: "room-sub" }, `${room.process_stage} · Typical grade: ${room.typical_grade}`),
+      h("span", { class: "room-sub" }, [`${room.process_stage} · Typical grade: ${room.typical_grade} · `, filled]),
     ]));
+    const recount = () => { clear(filled); filled.appendChild(document.createTextNode(filledText())); };
+    section.addEventListener("input", recount);
+    section.addEventListener("change", recount);
 
     if (room.bundled_area_note) {
       section.appendChild(h("p", { class: "room-note" }, [h("span", { "aria-hidden": "true" }, "⚠"), h("span", {}, [h("span", { class: "visually-hidden" }, "Note: "), room.bundled_area_note])]));
@@ -702,7 +732,7 @@ function renderStep3() {
       const filter = PARAM_ROOM_FILTERS[p.id];
       return filter ? filter(room) : true;
     });
-    paramGroups(applicableRoomParams, (id) => values[id], (id, val) => (values[id] = val), room.id).forEach((g) => section.appendChild(g));
+    splitParamGroups(applicableRoomParams, (id) => values[id], (id, val) => (values[id] = val), room.id, notesShown).forEach((g) => section.appendChild(g));
 
     root.appendChild(section);
   });
@@ -869,11 +899,7 @@ function renderResults() {
 
   // Values entered for parameters no authority checks: shown nowhere else, kept collapsed.
   const detail = h("div", { class: "full-detail-body" });
-  const scoredIds = new Set(
-    DATA.thresholds.map((t) => t.linked_param_id)
-      .concat(DATA.boolean_thresholds.map((b) => b.linked_param_id))
-      .concat(["DIM-001", "HVAC-001"])
-  );
+  const scoredIds = checkedParamIds();
   const infoParams = relevantParams().filter((p) => !scoredIds.has(p.id));
   if (infoParams.length) {
     panel.appendChild(h("details", { class: "full-detail" }, [h("summary", {}, "Recorded, not checked"), detail]));

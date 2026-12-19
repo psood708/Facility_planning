@@ -172,3 +172,8 @@ test("primaryChoices: only covered target markets can be the primary authority",
   const c = wv.primaryChoices(AUTHS, makeState({ targetMarkets: ["us_fda", "uk_mhra", "schedule_m"], primaryAuthority: "us_fda" }));
   assert.deepEqual(c.map((x) => [x.key, x.checked]), [["schedule_m", false], ["us_fda", true]]);
 });
+
+test("isFilled: any entered part counts, false is an answer, blanks do not", () => {
+  for (const v of [0, false, "x", { min: 5, max: null }, { value: false, text: "" }]) assert.equal(wv.isFilled(v), true, JSON.stringify(v));
+  for (const v of [null, undefined, "", { min: null, max: null }, { value: null, text: "" }]) assert.equal(wv.isFilled(v), false, JSON.stringify(v));
+});
