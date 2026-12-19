@@ -302,22 +302,22 @@ test("authorities without data are dropped from older saves, never rejected; unk
   assert.match(errorsFor({ ...validInputs(), targetMarkets: ["mars"] }), /mars/);
 });
 
-test("ensurePrimary keeps a still-selected choice, picks the only market, otherwise asks", () => {
+test("ensurePrimary keeps a still-selected choice, otherwise takes the first chosen market (Step 1 no longer asks)", () => {
   const s = filledState(); // markets schedule_m + us_fda, primary schedule_m
   ps.ensurePrimary(s);
   assert.equal(s.primaryAuthority, "schedule_m");
   s.targetMarkets = ["us_fda", "eu_gmp"];
   ps.ensurePrimary(s);
-  assert.equal(s.primaryAuthority, null, "primary removed and several remain: the planner chooses");
-  s.targetMarkets = ["eu_gmp"];
+  assert.equal(s.primaryAuthority, "us_fda", "primary removed: the first remaining market");
+  s.targetMarkets = [];
   ps.ensurePrimary(s);
-  assert.equal(s.primaryAuthority, "eu_gmp", "a single market is the obvious primary");
+  assert.equal(s.primaryAuthority, null, "no markets, no primary");
 });
 
-test("an explicit null primary (planner hasn't chosen yet) is kept; only a missing key gets the default", () => {
+test("an explicit null primary (saved while Step 1 still asked) gets the first covered target, like a missing key", () => {
   const r = ps.validateInputs({ ...validInputs(), targetMarkets: ["schedule_m", "us_fda"], primaryAuthority: null }, DATA);
   assert.equal(r.ok, true, r.errors && r.errors.join("\n"));
-  assert.equal(r.inputs.primaryAuthority, null);
+  assert.equal(r.inputs.primaryAuthority, "schedule_m");
 });
 
 test("an older save whose markets all lack data loads with no markets and no primary", () => {

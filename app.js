@@ -15,28 +15,13 @@ const WizardView = ProjectsView.wizard; // step validation, error summary, stepp
 // Select options for a parameter (shared with the PDF intake matcher).
 const optionsFor = ProjectState.optionsFor;
 
-const {
-  GRADE_HIERARCHY, GRADE_TAG_TO_LABEL, SEVERITY_RANK, NON_SCORED_CATEGORY_EXCLUDE, PARAM_ROOM_FILTERS,
-} = FacilityEngine;
-
-const SEVERITY_ORDER = ["Critical", "Significant", "Partial", "Aligned"];
+const { PARAM_ROOM_FILTERS } = FacilityEngine;
 
 // ---------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------
 
-const state = {
-  step: 1,
-  category: null,
-  devStage: null,
-  specificForms: [],
-  targetMarkets: ["schedule_m"],
-  scaleSize: "Medium",
-  batchSize: "",
-  selectedRooms: [],
-  facilityValues: {}, // paramId -> value
-  roomValues: {}, // roomId -> { paramId -> value }
-};
+const state = ProjectState.defaultState();
 
 let DATA = null; // populated by loadData()
 
@@ -126,7 +111,6 @@ function stepHead(n, intro) {
   const root = document.getElementById("step-" + n);
   root.setAttribute("aria-labelledby", `step-${n}-title`);
   return h("div", { class: "step-head" }, [
-    h("p", { class: "step-eyebrow" }, `Step ${n} of ${WizardView.STEP_COUNT}`),
     h("h2", { id: `step-${n}-title`, tabindex: "-1" }, WizardView.STEP_TITLES[n - 1]),
     intro ? h("p", { class: "step-intro" }, intro) : null,
   ]);
@@ -230,7 +214,7 @@ function renderStep1() {
   clear(root);
 
   const panel = h("div", { class: "panel" });
-  panel.appendChild(stepHead(n, "Describe the facility: what it makes, at what stage, and which regulators it must satisfy. This decides which rooms and parameters you'll be asked about."));
+  panel.appendChild(stepHead(n, "What the facility makes and which markets it sells into. This decides which rooms and values you're asked for."));
   const summary = errorSummaryFor(n);
   if (summary) panel.appendChild(summary);
 
@@ -241,7 +225,7 @@ function renderStep1() {
 
   panel.appendChild(h("div", { class: "section" }, groupField(n, "category", {
     legend: "Dosage form category",
-    hint: "Switching category sets aside the forms and rooms chosen for the previous one; switch back to get them again.",
+    hint: "Switching keeps your earlier picks. Switch back to get them.",
     children: [radioCards("category", CATEGORY_DEFS, state.category, (key) => {
       ProjectState.switchCategory(state, key, categoryMemory);
       renderStep1();
@@ -251,7 +235,7 @@ function renderStep1() {
   if (state.category === "osd_rnd_pilot") {
     panel.appendChild(h("div", { class: "section" }, groupField(n, "devStage", {
       legend: "Facility development stage",
-      hint: "Schedule M has no dedicated chapter for either — this only affects the wording of the structural-gap notice in your results.",
+      hint: "This only changes the wording of one notice in your results.",
       children: [radioCards("devStage", ["R&D Lab", "Pilot Plant"].map((s) => ({ key: s, label: s })), state.devStage, (stg) => {
         state.devStage = stg;
         renderStep1();
@@ -262,7 +246,7 @@ function renderStep1() {
   if (state.category) {
     panel.appendChild(h("div", { class: "section" }, groupField(n, "specificForms", {
       legend: "Specific dosage forms",
-      hint: "Select all that apply. MDF, Buccal Film or Implant will flag a Schedule M regulatory vacuum in your results.",
+      hint: "Tick all that apply. Schedule M has no rules for MDF, buccal film or implants; results will say so.",
       children: [h("div", { class: "checkbox-list" }, SPECIFIC_FORMS[state.category].map((form) =>
         checkRow("form-" + form.replace(/[^a-z0-9]/gi, ""), state.specificForms.includes(form), (on) => {
           if (on) state.specificForms.push(form);
@@ -271,59 +255,20 @@ function renderStep1() {
     })));
   }
 
-  // The primary authority is chosen from the covered markets ticked above, so
-  // its group re-renders in place when the markets change (focus stays put).
-  const primaryBox = h("div", { class: "section" });
-  const fillPrimary = () => {
-    clear(primaryBox);
-    const choices = WizardView.primaryChoices(DATA.authorities, state);
-    primaryBox.appendChild(groupField(n, "primaryAuthority", {
-      legend: "Primary authority",
-      hint: "Results lead with this authority: every room and requirement, pass or fail. The other markets are compared below it.",
-      children: [choices.length
-        ? radioCards("primaryAuthority", choices.map((c) => ({ key: c.key, label: c.label })), state.primaryAuthority, (key) => { state.primaryAuthority = key; fillPrimary(); }, true)
-        : h("p", { class: "field-hint" }, "Select at least one target market above first.")],
-    }));
-  };
-
+  // Results lead with every market, so there is no primary-authority question:
+  // it follows the first ticked market (ensurePrimary).
+  const markets = WizardView.marketChoices(DATA.authorities, state);
   panel.appendChild(h("div", { class: "section" }, groupField(n, "targetMarkets", {
     legend: "Target regulatory markets",
-    hint: "India — Schedule M is pre-selected as the home authority. Markets marked “No data yet” have no data in this dataset, so they can't be chosen yet.",
-    children: [h("div", { class: "market-grid" }, WizardView.marketChoices(DATA.authorities, state).map((m) => {
-      const a = DATA.authorityByKey[m.key];
-      return checkRow("mkt-" + m.key, m.checked, (on) => {
-        if (on && !state.targetMarkets.includes(m.key)) state.targetMarkets.push(m.key);
-        if (!on) state.targetMarkets = state.targetMarkets.filter((k) => k !== m.key);
+    hint: "Tick every market you sell into. India is ticked for you.",
+    children: [
+      h("div", { class: "market-grid" }, markets.choices.map((m) => checkRow("mkt-" + m.key, m.checked, (on) => {
+        state.targetMarkets = state.targetMarkets.filter((k) => !m.keys.includes(k)).concat(on ? m.keys : []);
         ProjectState.ensurePrimary(state);
-        fillPrimary();
-      }, m.label, {
-        rowClass: m.disabled ? "uncovered" : "",
-        disabled: m.disabled,
-        children: [
-          m.note ? h("span", { class: "badge uncovered" }, [h("span", { "aria-hidden": "true" }, "⊘"), m.note]) : null,
-          a && a.shared_note ? h("span", { class: "row-meta" }, a.shared_note) : null,
-        ],
-      });
-    }))],
+      }, m.label))),
+      markets.unavailable.length ? h("p", { class: "field-note" }, "Not available yet: " + markets.unavailable.join(", ") + ".") : null,
+    ],
   })));
-  fillPrimary();
-  panel.appendChild(primaryBox);
-
-  panel.appendChild(h("div", { class: "section" }, h("fieldset", { class: "field-set", "aria-describedby": "hint-scale" }, [
-    h("legend", {}, "Facility scale"),
-    h("div", { class: "field-row" }, [
-      h("div", { class: "field-block narrow" }, [
-        h("label", { for: "scale-size" }, "Scale"),
-        h("select", { id: "scale-size", onchange: (e) => (state.scaleSize = e.target.value) },
-          ["Small", "Medium", "Large"].map((s) => h("option", { value: s, selected: state.scaleSize === s ? "selected" : null }, s))),
-      ]),
-      h("div", { class: "field-block narrow" }, [
-        h("label", { for: "batch-size" }, "Batch size (kg or units)"),
-        h("input", { type: "text", id: "batch-size", value: state.batchSize, maxlength: "120", autocomplete: "off", oninput: (e) => (state.batchSize = e.target.value), placeholder: "e.g. 50,000 tablets" }),
-      ]),
-    ]),
-    h("p", { class: "field-hint", id: "hint-scale" }, "Captured for context only — no authority prescribes a room-area formula from batch size."),
-  ])));
 
   root.appendChild(panel);
 }
@@ -360,6 +305,12 @@ function renderStep2() {
 
   const selectionCount = h("p", { class: "selection-count", id: "room-selection-count", "aria-live": "polite" });
   const filterCount = h("p", { class: "filter-count", id: "room-filter-count", role: "status" });
+  // One "Clear selection" for every room, hidden ones included (the count says how many).
+  const clearAll = h("button", { type: "button", class: "secondary small", onclick: () => {
+    state.selectedRooms = [];
+    panel.querySelectorAll(".room-groups input[type=checkbox]").forEach((i) => { i.checked = false; });
+    updateRoomCounts();
+  } }, "Clear selection");
   const filterInput = h("input", {
     type: "search", id: "room-filter", value: roomFilter, autocomplete: "off", spellcheck: "false",
     "aria-describedby": "room-filter-hint room-filter-count", "aria-controls": "fs-selectedRooms",
@@ -371,7 +322,7 @@ function renderStep2() {
       filterInput,
       h("span", { class: "field-note", id: "room-filter-hint" }, "Matches room name, stage, grade or ID. Hidden rooms stay selected."),
     ]),
-    h("div", { class: "rooms-counts" }, [selectionCount, filterCount]),
+    h("div", { class: "rooms-counts" }, [selectionCount, clearAll, filterCount]),
   ]));
 
   const groups = WizardView.groupByStage(rooms).map((g, gi) => {
@@ -386,24 +337,19 @@ function renderStep2() {
       row._room = r;
       return row;
     });
-    // "Select all" / "Clear" act on the rooms currently shown in this group.
-    const setGroup = (on) => {
+    // "Select all" acts on the rooms currently shown in this group.
+    const selectGroup = () => {
       rows.filter((li) => !li.hidden).forEach((li) => {
-        const id = li._room.id;
-        const has = state.selectedRooms.includes(id);
-        if (on && !has) state.selectedRooms.push(id);
-        if (!on && has) state.selectedRooms = state.selectedRooms.filter((x) => x !== id);
-        li.querySelector("input").checked = on;
+        if (!state.selectedRooms.includes(li._room.id)) state.selectedRooms.push(li._room.id);
+        li.querySelector("input").checked = true;
       });
       updateRoomCounts();
       refreshStepErrors();
     };
     return h("fieldset", { class: "room-group", "data-group": String(gi) }, [
       h("legend", {}, [g.stage, h("span", { class: "legend-count", id: countId }, "")]),
-      h("div", { class: "room-group-actions" }, [
-        h("button", { type: "button", class: "secondary small", onclick: () => setGroup(true) }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)]),
-        h("button", { type: "button", class: "secondary small", onclick: () => setGroup(false) }, ["Clear", h("span", { class: "visually-hidden" }, " " + g.stage)]),
-      ]),
+      h("div", { class: "room-group-actions" },
+        h("button", { type: "button", class: "secondary small", onclick: selectGroup }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)])),
       h("ul", { class: "checkbox-list" }, rows),
     ]);
   });
@@ -693,7 +639,7 @@ function renderStep3() {
   const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
 
   const intro = h("div", { class: "panel" }, [
-    stepHead(n, "Enter the design values you know. Blank fields are reported as “no value” — nothing is guessed. Facility-wide values are entered once; the rest are per room."),
+    stepHead(n, "Fill in what you know and leave the rest blank. Nothing is guessed."),
     selectedRooms.length > 1 ? h("nav", { "aria-label": "Rooms on this page" }, [
       h("p", { class: "field-note" }, `${selectedRooms.length} rooms — jump to:`),
       h("ul", { class: "jump-list" }, selectedRooms.map((room) => h("li", {}, h("button", {
@@ -768,60 +714,6 @@ function renderStep3() {
 
 // Evaluation logic lives in engine.js (pure, tested); renderStep4 calls
 // FacilityEngine.evaluateAll(DATA, state).
-const marketLabel = (mk) => FacilityEngine.marketLabel(DATA, mk);
-
-function statusPillClass(status) {
-  return {
-    compliant: "status-compliant",
-    non_compliant: "status-noncompliant",
-    not_regulated: "status-notregulated",
-    not_covered: "status-notcovered",
-    no_value: "status-na",
-  }[status] || "status-na";
-}
-
-// Check statuses and severities in the shared results vocabulary (ResultsModel.VOCAB).
-function statusLabel(status) {
-  return Object.prototype.hasOwnProperty.call(ResultsModel.VOCAB.status, status) ? ResultsModel.VOCAB.status[status] : status;
-}
-
-function severityLabel(sev) {
-  return Object.prototype.hasOwnProperty.call(ResultsModel.VOCAB.severity, sev) ? ResultsModel.VOCAB.severity[sev] : sev;
-}
-
-function severityTagClass(sev) {
-  return { Critical: "sev-critical", Significant: "sev-significant", Partial: "sev-partial", Aligned: "sev-aligned" }[sev] || "sev-partial";
-}
-
-// Mandatory / Recommended / Unclassified badge. Draft labels (inferred from note
-// wording, not yet confirmed by the domain expert) say so.
-function obligationBadge(obligation, status) {
-  const text = { mandatory: "Mandatory", recommended: "Recommended", unclassified: "Unclassified" }[obligation] || "Unclassified";
-  const suffix = status === "draft" ? " (draft)" : status === "unclassified" || !status ? " — pending review" : "";
-  return h("span", { class: "obligation-tag obligation-" + (obligation || "unclassified"), title: status === "draft" ? "Inferred from the benchmark's note wording; awaiting expert confirmation" : "" }, text + suffix);
-}
-
-function sourceLine(provenance) {
-  if (!provenance) return null;
-  const pending = !provenance.citation;
-  return h("div", { class: "source-line" + (pending ? " source-pending" : "") }, "Source: " + provenance.citationLabel);
-}
-
-function provenanceBlock(provenance) {
-  if (!provenance) return null;
-  return h("div", { class: "provenance" }, [obligationBadge(provenance.obligation, provenance.obligationStatus), sourceLine(provenance)]);
-}
-
-function fallbackBlock(fallback) {
-  if (!fallback) return null;
-  const bound = fallback.required ? fallback.required : [fallback.min, fallback.max].every((v) => v != null) ? `${fallback.min}–${fallback.max}` : fallback.min != null ? `≥ ${fallback.min}` : `≤ ${fallback.max}`;
-  return h("div", { class: "fallback-block" }, [
-    h("span", { class: "fallback-tag" }, fallback.label),
-    h("span", { class: "status-pill " + statusPillClass(fallback.status) }, statusLabel(fallback.status)),
-    h("div", { class: "field-note" }, `Reference ${bound}${fallback.note ? " — " + fallback.note : ""}. Advisory only; not this authority's requirement.`),
-  ]);
-}
-
 // Labels for ResultsModel: ids in the compact snapshot -> display names.
 function resultLabels() {
   return {
@@ -867,21 +759,20 @@ function authorityOpts(snapshot) {
 // Report export (Milestone 5)
 // ---------------------------------------------------------------------
 
-// "Download report": a self-contained HTML gap report built from the model on
-// screen. model is null for read-only saved results, which must be
-// re-evaluated first (their suggested changes are recomputed, not saved).
-function exportBar(model) {
-  if (!model || model.empty) {
-    const why = !model ? "Re-evaluate with current data to download a report." : "Select at least one market and room, then enter values, to download a report.";
-    return h("div", { class: "export-bar" }, [
-      h("button", { type: "button", class: "secondary", disabled: "disabled", "aria-describedby": "export-note" }, "Download report"),
-      h("span", { class: "field-hint", id: "export-note" }, why),
-    ]);
-  }
-  return h("div", { class: "export-bar" }, [
-    h("button", { type: "button", class: "secondary", id: "download-report", onclick: () => downloadReport(model) }, "Download report"),
-    h("span", { class: "field-hint" }, "A shareable HTML file that opens in any browser and prints to PDF."),
-  ]);
+// "Download report" (bottom bar) exports a self-contained HTML gap report
+// built from the model on screen. model is null for read-only saved results,
+// which must be re-evaluated first (their suggested changes are recomputed,
+// not saved). Returns the reason the button is off, or null.
+let reportModel = null;
+function setDownload(model) {
+  reportModel = model && !model.empty ? model : null;
+  const btn = document.getElementById("btn-download");
+  btn.disabled = !reportModel;
+  if (reportModel) { btn.removeAttribute("aria-describedby"); return null; }
+  btn.setAttribute("aria-describedby", "export-note");
+  return h("p", { class: "field-hint", id: "export-note" }, !model
+    ? "Re-evaluate with current data to download a report."
+    : "Select at least one market and room, then enter values, to download a report.");
 }
 
 // "YYYY-MM-DDTHH:MM" in the viewer's time zone.
@@ -951,7 +842,7 @@ function renderResults() {
   // read-only, until the user re-evaluates (banner in the project bar). It
   // renders through the same ResultsModel/ResultsView as the live page.
   if (CURRENT && !CURRENT.reevaluated && CURRENT.results && CURRENT.results.status === "stale") {
-    root.appendChild(exportBar(null));
+    root.appendChild(setDownload(null));
     if (CURRENT.results.snapshot) root.appendChild(ProjectsView.snapshotSummary(h, s, CURRENT.results.snapshot, resultLabels(), authorityOpts(CURRENT.results.snapshot), reportTargets()));
     return;
   }
@@ -960,110 +851,24 @@ function renderResults() {
   // was ticked; the project's own state is not changed.
   const evalState = FacilityEngine.reportState(DATA, state);
   const all = FacilityEngine.evaluateAll(DATA, evalState);
-  const { rows, booleanRows, recommendations: recs, structural } = all;
+  const { rows, structural } = all;
   const labels = resultLabels();
 
   const panel = h("div", { class: "panel results-panel" });
-  panel.appendChild(h("h2", {}, "Step 4 — Compliance Results"));
+  panel.appendChild(stepHead(4));
 
   structural.forEach((f) => {
     panel.appendChild(h("div", { class: "structural-banner" }, [h("strong", {}, "Regulatory vacuum flagged"), f.message]));
   });
 
-  panel.appendChild(
-    h("div", { class: "advisory-note" }, "Advisory only — not a regulatory sign-off. Mandatory/Recommended labels marked “draft” and sources marked “pending” are awaiting domain-expert review. “International/industry standard (fallback)” is shown where an authority gives no number, and never counts toward that authority's verdict.")
-  );
-
   const compact = ResultsSnapshot.compact(all, evalState);
   const model = ResultsModel.build(compact, labels, { targets: reportTargets() });
-  panel.appendChild(exportBar(model));
+  const why = setDownload(model);
+  if (why) panel.appendChild(why);
   panel.appendChild(ResultsView.resultsPage(h, s, model, { numeric: ResultsModel.numericGaps(rows, evalState.targetMarkets, labels), labels, authority: authorityOpts(compact), dataDate: (DATA.manifest || {}).data_date }));
 
-  // The full tables, recommendation text and sources stay available, collapsed.
+  // Values entered for parameters no authority checks: shown nowhere else, kept collapsed.
   const detail = h("div", { class: "full-detail-body" });
-  panel.appendChild(h("details", { class: "full-detail" }, [h("summary", {}, "Full detail — every check, recommendation text and source"), detail]));
-
-  detail.appendChild(h("h3", {}, "Recommended Modifications"));
-  if (!recs.length) {
-    detail.appendChild(h("p", { class: "empty-hint" }, "No non-compliant parameters found among selected markets — either everything entered checks out, or no values have been entered yet."));
-  } else {
-    recs.forEach((r) => {
-      const isFallback = r.basis === "fallback";
-      detail.appendChild(
-        h("div", { class: "recommendation rec-" + r.severity.toLowerCase() + (isFallback ? " rec-fallback" : "") }, [
-          h("div", { class: "rec-title" }, [
-            h("span", { class: "severity-tag " + severityTagClass(r.severity) }, severityLabel(r.severity)),
-            obligationBadge(r.obligation, r.obligationStatus),
-            isFallback ? h("span", { class: "fallback-tag" }, "International/industry standard (fallback)") : null,
-          ]),
-          h("div", {}, r.text),
-          h("div", { class: "source-line" + (r.citations.every((c) => c === FacilityEngine.PENDING_CITATION) ? " source-pending" : "") }, "Source: " + r.citations.join("; ")),
-        ])
-      );
-    });
-  }
-
-  detail.appendChild(h("h3", {}, "Detailed Parameter Status"));
-  const tableScroll = ResultsView.scrollRegion(h, "Detailed parameter status", null);
-  const table = h("table", { class: "results-table" });
-  const headRow = h("tr", {}, [h("th", {}, "Room"), h("th", {}, "Parameter"), h("th", {}, "Entered"), h("th", {}, "Severity")].concat(evalState.targetMarkets.map((mk) => h("th", {}, labels.market(mk)))));
-  table.appendChild(h("thead", {}, headRow));
-  const tbody = h("tbody");
-  rows.forEach((row) => {
-    const enteredDisplay = row.entered === null || row.entered === undefined || row.entered === "" ? "—" : typeof row.entered === "object" ? `${row.entered.min ?? "?"}–${row.entered.max ?? "?"}` : String(row.entered);
-    const sev = row.threshold.severity || (row.param && row.param.gap_severity) || "Partial";
-    const conflict = row.evalResult.conflict;
-    const paramCell = h("td", {}, row.param.name);
-    if (conflict) {
-      const ref = conflict.reference;
-      paramCell.appendChild(
-        h("div", { class: "conflict-note" }, `Authorities conflict (${conflict.markets.map(marketLabel).join(", ")}): no single value satisfies all.` +
-          (ref ? ` ${ref.label}: ${ref.min ?? "?"}–${ref.max ?? "?"}${ref.note ? " — " + ref.note : ""}.` : " No fallback standard in dataset."))
-      );
-    }
-    const tr = h("tr", {}, [
-      h("td", {}, row.room ? row.room.name : "Facility"),
-      paramCell,
-      h("td", {}, enteredDisplay),
-      h("td", {}, h("span", { class: "severity-tag " + severityTagClass(sev) }, severityLabel(sev))),
-    ]);
-    evalState.targetMarkets.forEach((mk) => {
-      const r = row.evalResult.perMarket[mk] || { status: "no_value" };
-      const cell = h("td", {}, h("span", { class: "status-pill " + statusPillClass(r.status) }, statusLabel(r.status)));
-      if (r.note) cell.appendChild(h("div", { class: "field-note" }, r.note));
-      const prov = provenanceBlock(r.provenance);
-      if (prov) cell.appendChild(prov);
-      const fb = fallbackBlock(r.fallback);
-      if (fb) cell.appendChild(fb);
-      tr.appendChild(cell);
-    });
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
-  tableScroll.appendChild(table);
-  detail.appendChild(tableScroll);
-
-  if (booleanRows.length) {
-    detail.appendChild(h("h3", {}, "Required-Feature Checklist"));
-    const btable = h("table", { class: "results-table" });
-    btable.appendChild(h("thead", {}, h("tr", {}, [h("th", {}, "Room"), h("th", {}, "Feature"), h("th", {}, "Entered"), h("th", {}, "Severity"), h("th", {}, "Status"), h("th", {}, "Requirement & source")])));
-    const btbody = h("tbody");
-    booleanRows.forEach((br) => {
-      btbody.appendChild(
-        h("tr", {}, [
-          h("td", {}, br.room ? br.room.name : "Facility"),
-          h("td", {}, br.threshold.parameter_name),
-          h("td", {}, br.entered === true ? "Yes" : br.entered === false ? "No" : "—"),
-          h("td", {}, h("span", { class: "severity-tag " + severityTagClass(br.threshold.severity) }, severityLabel(br.threshold.severity))),
-          h("td", {}, h("span", { class: "status-pill " + statusPillClass(br.status) }, statusLabel(br.status))),
-          h("td", {}, provenanceBlock(br.provenance)),
-        ])
-      );
-    });
-    btable.appendChild(btbody);
-    detail.appendChild(ResultsView.scrollRegion(h, "Required-feature checklist", btable));
-  }
-
   const scoredIds = new Set(
     DATA.thresholds.map((t) => t.linked_param_id)
       .concat(DATA.boolean_thresholds.map((b) => b.linked_param_id))
@@ -1071,7 +876,7 @@ function renderResults() {
   );
   const infoParams = relevantParams().filter((p) => !scoredIds.has(p.id));
   if (infoParams.length) {
-    detail.appendChild(h("h3", {}, "Captured, Not Auto-Checked (free text / no comparable regulatory value in this dataset)"));
+    panel.appendChild(h("details", { class: "full-detail" }, [h("summary", {}, "Recorded, not checked"), detail]));
     const selectedRoomsForInfo = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
     infoParams.forEach((p) => {
       const renderCard = (label, val) =>
@@ -1143,12 +948,10 @@ function showStep(n, opts = {}) {
 
   const back = document.getElementById("btn-back");
   const next = document.getElementById("btn-next");
-  back.disabled = n === 1;
+  back.hidden = n === 1;
   next.hidden = n === 4;
   if (n < 4) { clear(next); next.appendChild(document.createTextNode(WizardView.nextLabel(n))); }
-  document.getElementById("btn-restart").hidden = n !== 4;
-  const pos = document.getElementById("wizard-position");
-  if (pos) { clear(pos); pos.appendChild(document.createTextNode(`Step ${n} of ${WizardView.STEP_COUNT}`)); }
+  document.getElementById("btn-download").hidden = n !== 4;
   renderProjectBar();
   scrollToTop();
   if (opts.focus) {
@@ -1184,13 +987,8 @@ function wireNav() {
     if (validateStep(state.step)) return showStepErrors(state.step);
     showStep(Math.min(4, state.step + 1), { focus: true });
   });
-  document.getElementById("btn-restart").addEventListener("click", () => {
-    // In a saved project "Start Over" opens a new project rather than
-    // blanking this one (a later Save would overwrite it).
-    if (CURRENT) return go("#/projects/new");
-    categoryMemory = {}; viewingAuthority = null; resetIntake();
-    ProjectState.resetState(state);
-    showStep(1, { focus: true });
+  document.getElementById("btn-download").addEventListener("click", () => {
+    if (reportModel) downloadReport(reportModel);
   });
   // Errors disappear as soon as the flagged field is fixed.
   const wizard = document.getElementById("view-wizard");
@@ -1290,7 +1088,7 @@ function renderAccountBar() {
   const bar = document.getElementById("account-bar");
   clear(bar);
   if (!SB) {
-    bar.appendChild(h("span", { class: "account-note" }, "Saving is off — no account service configured"));
+    bar.appendChild(h("span", { class: "account-note" }, "Saving is off"));
     bar.hidden = false;
     return;
   }

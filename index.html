@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Facility Compliance — Prototype</title>
+<title>Facility Compliance</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="results.css">
@@ -16,7 +16,6 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">FC</span>
         <h1 class="brand-name">Facility Compliance</h1>
-        <span class="version-tag">Prototype</span>
       </div>
       <nav id="account-bar" class="account-bar" aria-label="Account" hidden></nav>
     </div>
@@ -51,10 +50,9 @@
   <!-- Sticky step navigation (static on short viewports, see styles.css). -->
   <div class="wizard-nav" id="wizard-nav" role="group" aria-label="Step navigation">
     <div class="shell wizard-nav-inner">
-      <span class="wizard-position" id="wizard-position">Step 1 of 4</span>
-      <button id="btn-back" type="button" class="secondary">Back</button>
+      <button id="btn-back" type="button" class="secondary" hidden>Back</button>
       <button id="btn-next" type="button">Next</button>
-      <button id="btn-restart" type="button" class="secondary" hidden>Start over</button>
+      <button id="btn-download" type="button" hidden>Download report</button>
     </div>
   </div>
   <!-- Polite live region for step changes and save/keep/delete confirmations. -->
@@ -62,7 +60,7 @@
 
   <footer class="app-footer">
     <div class="shell footer-note">
-      <p>Data source: <em>Facility_Compliance_Parameter_Schema.xlsx</em>. Advisory output from a prototype rules engine — not a validated regulatory tool or sign-off.</p>
+      <p>Advice only. Not a regulatory sign-off.</p>
     </div>
   </footer>
 </div>

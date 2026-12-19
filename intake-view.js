@@ -60,7 +60,7 @@
     const words = (p) => `Reading page ${p.page} of ${p.pages}${p.source === "ocr" ? " — scanned, reading the text with OCR" : ""}.`;
     const bar = h("progress", { class: "intake-progress", value: String(page), max: String(pages), "aria-labelledby": head }, `${page} of ${pages}`);
     const visible = h("p", { class: "intake-progress-text" }, words({ page, pages, source }));
-    const status = h("p", { class: "sr-only", role: "status" }, source === "ocr" ? words({ page, pages, source }) : "");
+    const status = h("p", { class: "visually-hidden", role: "status" }, source === "ocr" ? words({ page, pages, source }) : "");
     const cancel = h("button", {
       type: "button", class: "secondary",
       onclick: (e) => {

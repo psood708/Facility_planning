@@ -149,20 +149,23 @@ const AUTHS = [
   { key: "uk_mhra", label: "UK MHRA", covered: false },
 ];
 
-test("stepIssues: with markets chosen, step 1 needs a primary authority among them", () => {
+test("stepIssues: step 1 never asks for a primary authority (it follows the first market)", () => {
   const base = { category: "sterile", specificForms: ["Implant"], targetMarkets: ["schedule_m", "us_fda"] };
-  const missing = wv.stepIssues(1, makeState({ ...base, primaryAuthority: null }));
-  assert.deepEqual(missing.map((i) => i.field), ["primaryAuthority"]);
-  assert.match(missing[0].message, /primary authority/i);
-  assert.deepEqual(wv.stepIssues(1, makeState({ ...base, primaryAuthority: "eu_gmp" })).map((i) => i.field), ["primaryAuthority"]);
-  assert.deepEqual(wv.stepIssues(1, makeState({ ...base, primaryAuthority: "us_fda" })), []);
+  assert.deepEqual(wv.stepIssues(1, makeState({ ...base, primaryAuthority: null })), []);
   assert.deepEqual(wv.stepIssues(1, makeState({ ...base, targetMarkets: [], primaryAuthority: null })).map((i) => i.field), ["targetMarkets"]);
 });
 
-test("marketChoices: authorities without data are listed but disabled with 'No data yet'", () => {
-  const c = wv.marketChoices(AUTHS, makeState({ targetMarkets: ["schedule_m"] }));
-  assert.deepEqual(c.map((x) => [x.key, x.checked, x.disabled]), [["schedule_m", true, false], ["us_fda", false, false], ["uk_mhra", false, true]]);
-  assert.equal(c[2].note, "No data yet");
+test("marketChoices: one choice per data source (EU-GMP / PIC/S together); authorities without data only named", () => {
+  const auths = AUTHS.concat([
+    { key: "eu_gmp", data_key: "eu_gmp_pics", label: "EU-GMP", covered: true },
+    { key: "pics", data_key: "eu_gmp_pics", label: "PIC/S", covered: true },
+  ]);
+  const c = wv.marketChoices(auths, makeState({ targetMarkets: ["schedule_m", "pics"] }));
+  assert.deepEqual(c.choices.map((x) => [x.key, x.label, x.checked]), [
+    ["schedule_m", "India — Schedule M", true], ["us_fda", "US FDA", false], ["eu_gmp", "EU-GMP / PIC/S", true],
+  ]);
+  assert.deepEqual(c.choices[2].keys, ["eu_gmp", "pics"]);
+  assert.deepEqual(c.unavailable, ["UK MHRA"]);
 });
 
 test("primaryChoices: only covered target markets can be the primary authority", () => {

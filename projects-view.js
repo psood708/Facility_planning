@@ -13,8 +13,6 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  const SEVERITIES = ["Critical", "Significant", "Partial", "Aligned"];
-
   // "4 Dec 2026". timeZone is for tests; browsers use the viewer's zone.
   const formatDate = (d, timeZone) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone });
 
@@ -149,7 +147,6 @@
       if (state.category && !(state.specificForms || []).length) issues.push({ field: "specificForms", message: "Select at least one specific dosage form." });
       const markets = state.targetMarkets || [];
       if (!markets.length) issues.push({ field: "targetMarkets", message: "Select at least one target regulatory market." });
-      else if (!markets.includes(state.primaryAuthority)) issues.push({ field: "primaryAuthority", message: "Choose the primary authority to check the facility against." });
     }
     if (n === 2 && !(state.selectedRooms || []).length) {
       issues.push({ field: "selectedRooms", message: "Select at least one room or zone to assess." });
@@ -157,15 +154,24 @@
     return issues;
   }
 
-  // Step 1 target markets: every authority is listed, but ones without data
-  // in this dataset are disabled ("No data yet") and can never be chosen.
+  // Step 1 target markets: one choice per data source (EU-GMP and PIC/S share
+  // data, so they are one card that ticks both keys). Authorities without data
+  // are only named, as one "not available yet" line.
   function marketChoices(authorities, state) {
     const chosen = state.targetMarkets || [];
-    return authorities.map((a) => ({
-      key: a.key, label: a.label, covered: a.covered !== false,
-      checked: chosen.includes(a.key), disabled: a.covered === false,
-      note: a.covered === false ? "No data yet" : null,
-    }));
+    const groups = new Map();
+    authorities.filter((a) => a.covered !== false).forEach((a) => {
+      const id = a.data_key || a.key;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(a);
+    });
+    return {
+      choices: [...groups.values()].map((as) => {
+        const keys = as.map((a) => a.key);
+        return { key: keys[0], keys, label: as.map((a) => a.label).join(" / "), checked: keys.some((k) => chosen.includes(k)) };
+      }),
+      unavailable: authorities.filter((a) => a.covered === false).map((a) => a.label),
+    };
   }
 
   // The primary authority is picked from the covered markets the planner chose.

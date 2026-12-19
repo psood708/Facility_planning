@@ -40,32 +40,33 @@ async function openList(page) {
   await page.waitForSelector("#view-projects .empty-state, #view-projects .project-list"); // list loads after the view appears
   check("new account sees the empty state", await page.isVisible("#view-projects .empty-state"));
 
-  // ---- primary authority (Milestone 3)
+  // ---- markets and primary authority (Milestone 3; Step 1 no longer asks for a primary)
   await page.click("text=New project");
-  await page.waitForSelector('#step-1 input[name="primaryAuthority"]');
-  check("authorities without data can't be chosen", (await page.isDisabled("#mkt-uk_mhra")) && (await page.isDisabled("#mkt-sfda")) && (await page.isDisabled("#mkt-tga_australia")) && (await page.isDisabled("#mkt-sahpra")));
+  await page.waitForSelector("#step-1 #mkt-us_fda");
+  check("authorities without data are named, not offered", (await page.locator("#mkt-uk_mhra, #mkt-sfda, #mkt-tga_australia, #mkt-sahpra").count()) === 0 &&
+    /Not available yet: .*UK MHRA/.test(await page.textContent("#fs-targetMarkets")));
+  check("EU-GMP and PIC/S are one choice", (await page.locator("#mkt-pics").count()) === 0 && /EU-GMP \/ PIC\/S/.test(await page.textContent('label[for="mkt-eu_gmp"]')));
+  check("Step 1 has no primary-authority question", (await page.locator('input[name="primaryAuthority"]').count()) === 0);
   await page.check("#mkt-us_fda");
-  check("primary authority is offered from the chosen covered markets only", (await page.locator('input[name="primaryAuthority"]').count()) === 2);
-  await page.check('input[name="primaryAuthority"][value="us_fda"]');
-  check("choosing the primary authority updates the project", (await page.evaluate(() => state.primaryAuthority)) === "us_fda");
+  check("the primary authority follows the first ticked market", (await page.evaluate(() => state.primaryAuthority)) === "schedule_m");
   await page.evaluate(() => { Object.assign(state, { category: "sterile", specificForms: ["Sterile Liquid (Vial)"], selectedRooms: ["Z-29"], roomValues: { "Z-29": { "DIM-001": 120 } } }); showStep(4); });
   await page.waitForSelector("#step-4 .auth-view h3");
   const verdictRows = await page.locator("#step-4 .results-verdicts .verdict-item").allTextContents();
   check("results open with a verdict per market, the two targets first", verdictRows.length === 6 && verdictRows.slice(0, 2).every((t) => /Your target/.test(t)) &&
     verdictRows.slice(0, 2).some((t) => /United States \(FDA\)/.test(t)) && !/Your target/.test(verdictRows[2]), verdictRows.join(" | "));
-  check("the primary authority's evidence comes last on the page", /Evidence against US FDA/.test(await page.textContent("#step-4 .auth-view h3")) &&
+  check("the primary authority's evidence comes last on the page", /Evidence against .*Schedule M/.test(await page.textContent("#step-4 .auth-view h3")) &&
     (await page.evaluate(() => { const p = document.querySelector("#step-4 .results-page"); return p.lastElementChild.classList.contains("auth-view"); })));
   check("one requirement table per room, each with statuses", (await page.locator("#step-4 .auth-table").count()) >= 2 && (await page.locator("#step-4 .auth-status").count()) > 0);
-  await page.click('#step-4 .auth-choice:has-text("Schedule M")');
-  await page.waitForFunction(() => /Schedule M/.test(document.querySelector("#step-4 .auth-view h3").textContent));
-  check("the switcher shows another authority without changing the project", (await page.evaluate(() => state.primaryAuthority)) === "us_fda");
-  await page.waitForFunction(() => /Showing evidence against .*Schedule M/.test(document.getElementById("app-status").textContent));
-  check("switching is announced and focus stays on the chosen authority", await page.evaluate(() => document.activeElement.classList.contains("auth-choice") && document.activeElement.getAttribute("aria-pressed") === "true"));
   check("Schedule M shows the 120 m² room against its 150 m² minimum as Not met", /Not met/.test(await page.locator("#step-4 .auth-row.st-fail").first().textContent()));
   check("rooms with a failure are open; the rest of the evidence is folded", (await page.locator("#step-4 details.auth-room[open] .st-fail").count()) > 0 && (await page.locator("#step-4 details.auth-folded:not([open])").count()) > 0);
+  await page.click('#step-4 .auth-choice:has-text("US FDA")');
+  await page.waitForFunction(() => /US FDA/.test(document.querySelector("#step-4 .auth-view h3").textContent));
+  check("the switcher shows another authority without changing the project", (await page.evaluate(() => state.primaryAuthority)) === "schedule_m");
+  await page.waitForFunction(() => /Showing evidence against .*US FDA/.test(document.getElementById("app-status").textContent));
+  check("switching is announced and focus stays on the chosen authority", await page.evaluate(() => document.activeElement.classList.contains("auth-choice") && document.activeElement.getAttribute("aria-pressed") === "true"));
   // ---- cross-authority gap report (Milestone 4)
   check("the gap report compares all six covered authorities", (await page.locator("#step-4 .scorecard").count()) === 6);
-  check("the planner's two target markets are marked", (await page.locator("#step-4 .scorecard .target-badge").count()) === 2);
+  check("the planner's two target markets are marked once, in the verdict list", (await page.locator("#step-4 .verdict-item .target-badge").count()) === 2 && (await page.locator("#step-4 .scorecard .target-badge").count()) === 0);
   const sev = await page.locator("#step-4 .gap-gaps .fix-row .sev-chip").allTextContents();
   const rank = sev.map((t) => ["Critical", "Significant", "Minor"].findIndex((w) => t.includes(w)));
   check("one fix list, most severe first", rank.length > 0 && rank.every((r, i) => r >= 0 && (i === 0 || rank[i - 1] <= r)), sev.join(" | "));
@@ -75,17 +76,20 @@ async function openList(page) {
   // ---- report export (Milestone 5): the downloaded file says what the screen says
   const screenGaps = await page.$$eval("#step-4 .fix-row", (rows) => rows.map((r) => ({
     change: r.querySelector(".fix-change").textContent.trim(),
-    label: r.querySelector(".fix-obligation").textContent.trim(),
+    label: (r.querySelector(".fix-obligation") || { textContent: "" }).textContent.trim(), // shown on mandatory gaps only
     source: (r.querySelector(".fix-source") || { textContent: "" }).textContent.replace(/^Source:\s*/, "").trim(),
     satisfies: r.querySelector(".fix-satisfies").textContent.trim(),
   })));
-  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download-report")]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#btn-download")]);
   check("download offers a dated .html file", /^gap-report-[a-z0-9-]+-\d{4}-\d{2}-\d{2}\.html$/.test(download.suggestedFilename()), download.suggestedFilename());
   const exported = require("node:fs").readFileSync(await download.path(), "utf8");
   const unesc = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   const field = (li, c) => { const m = li.match(new RegExp(`class="${c}"[^>]*>([\\s\\S]*?)</`)); return m ? unesc(m[1]).trim() : ""; };
   const fileGaps = [...exported.matchAll(/<li class="gap"[\s\S]*?<\/li>/g)].map((m) => ({ change: field(m[0], "gap-change"), label: field(m[0], "gap-label"), source: field(m[0], "gap-source"), satisfies: field(m[0], "gap-satisfies") }));
-  check("the downloaded report lists the same gaps as the screen, with change, label, source and reach", fileGaps.length > 0 && JSON.stringify(fileGaps) === JSON.stringify(screenGaps), `${fileGaps.length} vs ${screenGaps.length}`);
+  // The file always carries label and source; the screen shows a label on mandatory gaps only and hides pending citations.
+  const sameGaps = fileGaps.length === screenGaps.length && screenGaps.every((g, i) => g.change === fileGaps[i].change && g.satisfies === fileGaps[i].satisfies &&
+    (!g.label || g.label === fileGaps[i].label) && (!g.source || g.source === fileGaps[i].source));
+  check("the downloaded report lists the same gaps as the screen, with change, label, source and reach", fileGaps.length > 0 && sameGaps, `${fileGaps.length} vs ${screenGaps.length}`);
   check("the downloaded report states the data date and the advisory disclaimer", /Benchmark data as of \d{1,2} \w{3} \d{4}/.test(exported) && (exported.match(/not a regulatory sign-off/g) || []).length >= 2);
   check("the downloaded report runs no script", !/<script/i.test(exported));
   await page.evaluate(() => { CURRENT.savedFingerprint = currentFingerprint(); }); // discard this throwaway project
@@ -112,7 +116,7 @@ async function openList(page) {
   // ---- open → results current, no banners
   await link.click();
   await page.waitForSelector("#step-4:not([hidden]) h2");
-  check("complete project opens on its results", /Compliance Results/.test(await page.textContent("#step-4 h2")));
+  check("complete project opens on its results", /^Results$/.test((await page.textContent("#step-4 h2")).trim()));
   check("no stale or deletion banner on a fresh project", !(await page.isVisible(".stale-banner")) && !(await page.isVisible(".deletion-banner")));
 
   // ---- rename
@@ -187,10 +191,10 @@ async function openList(page) {
   await rowFor(page, id).locator("a.project-name").click();
   await page.waitForSelector(".stale-banner");
   check("stale project explains the data changed", /benchmark data has been updated/i.test(await page.textContent(".stale-banner")));
-  check("stale results can't be exported until re-evaluated", await page.isDisabled("#step-4 .export-bar button"));
+  check("stale results can't be exported until re-evaluated", await page.isDisabled("#btn-download"));
   check("stale project shows results as saved (read-only)", /Results as saved/.test(await page.textContent("#step-4")) && (await page.locator("#step-4 input, #step-4 select").count()) === 0);
   await page.click(".stale-banner button:has-text('Re-evaluate')");
-  await page.waitForSelector("#step-4 h2:has-text('Compliance Results')");
+  await page.waitForSelector("#step-4 #step-4-title");
   check("Re-evaluate shows live results", true);
   await page.click("#project-bar button:has-text('Save changes')");
   await page.waitForFunction(() => /Saved/.test(document.querySelector("#project-bar .save-status")?.textContent || ""));
