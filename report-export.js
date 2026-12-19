@@ -81,7 +81,7 @@
     const rows = (model.markets || []).map((m) => {
       const c = m.counts || {};
       const g = m.gapsBySeverity || {};
-      return `<tr class="authority-row"><td>${esc(m.place || m.label)}${m.target ? ` <span class="target">Your target</span>` : ""}</td>` +
+      return `<tr class="authority-row"><td>${esc(m.place || m.label)}</td>` +
         `<td>${esc(V.verdict[m.verdictKey] || V.verdict.insufficient)}</td>` +
         `<td>${esc(c.compliant || 0)}</td><td>${esc(c.non_compliant || 0)}</td><td>${esc(c.no_value || 0)}</td>` +
         `<td>${esc(g.Critical || 0)} / ${esc(g.Significant || 0)} / ${esc(g.Partial || 0)}</td></tr>`;

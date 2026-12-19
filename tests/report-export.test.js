@@ -69,10 +69,23 @@ function exportedGaps(html) {
   }));
 }
 
+// The screen shows a label only on mandatory gaps and hides pending citations;
+// the export (the citable document) always carries both. Whatever the screen
+// shows must match the export.
+function assertScreenInExport(exported, screen) {
+  assert.equal(exported.length, screen.length);
+  screen.forEach((g, i) => {
+    const e = exported[i];
+    assert.deepEqual([e.change, e.satisfies], [g.change, g.satisfies]);
+    if (g.label) assert.equal(e.label, g.label);
+    if (g.source) assert.equal(e.source, g.source);
+  });
+}
+
 test("the export contains every on-screen gap, in the same order, with the same change, label, source and reach", () => {
   const screen = screenGaps();
   assert.ok(screen.length >= 3, "a report with several gaps");
-  assert.deepEqual(exportedGaps(exportFor().html), screen);
+  assertScreenInExport(exportedGaps(exportFor().html), screen);
 });
 
 test("every gap in the export has a source, a mandatory/recommended label and a suggested change", () => {
@@ -179,7 +192,7 @@ test("groups larger than five match the screen gap for gap (the screen hides the
   const st = demo({ selectedRooms: rooms, roomValues: Object.fromEntries(rooms.map((id) => [id, { "HVAC-001": "Unclassified/CNC", "DIM-001": 1 }])) });
   const screen = screenGaps(st);
   assert.ok(screen.length > 10, `${screen.length} gaps`);
-  assert.deepEqual(exportedGaps(exportFor(st).html), screen);
+  assertScreenInExport(exportedGaps(exportFor(st).html), screen);
 });
 
 test("a missing data date reads 'date unknown', never 'undefined'", () => {
@@ -230,7 +243,7 @@ test("the export states completeness and the headline in the screen's words", ()
     assert.ok(want.length > 10, c);
     assert.equal(field(html, c), want, c);
   }
-  assert.match(html, /Labels marked draft await expert confirmation/);
+  assert.match(html, /Labels marked draft and sources not yet cited await expert confirmation/);
 });
 
 test("the export uses the shared vocabulary: Has gaps, Minor, Needs value — never 'Partial'", () => {

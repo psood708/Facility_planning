@@ -90,14 +90,14 @@ Quality depends on how documents word things. Drawings are best-effort, since th
 - **Verdict by market first:** one plain line per market (your target markets first, named country-first, e.g. "China (NMPA)"). It sits next to how much was actually checked ("4 of 36 checks have values") and the headline ("4 changes (10 authority-gaps), 1 critical"). A verdict resting on one or two checks says so, and "0 of N met" is never shown when nothing was checked.
 - **Gaps by authority and severity:** a small table with one row per market and Critical / Significant / Minor counts.
 - **What to fix first:** one list, most severe first, then the change that satisfies the most authorities.
-  - Each fix shows a severity rail, a Mandatory / Recommended / Not yet classified tag, a short title, the full suggested change, its source, and a strip of the six authorities filled where it closes a gap.
+  - Each fix shows a severity rail, a Mandatory tag where it applies, the full suggested change, its source once cited, and a strip of the six authorities filled where it closes a gap. The downloaded report carries every label and source.
   - The top 3 are shown, with "Show all" for the rest; "Mandatory only" filters the list.
   - Advisory (international-standard-only) suggestions are a quiet collapsed group. They never affect a verdict.
 - **Room by authority:** only rooms with a gap, with cells tinted by their worst gap; on phones, one card per room.
 - **Entered values against each requirement:** each failing value against every authority's range. The miss is drawn and labelled ("30 m² short"), and a one-sided limit fades out instead of drawing an edge no authority set.
 - **By authority:** one strip per authority. Its bar counts only checked values (met / not met); values that need a value or have no rule set are listed in words.
-- **Evidence against your primary authority:** one collapsible section per room. Rooms with a failure open by default; requirements without a result are folded away.
-- **Full detail:** every check, recommendation text and source, collapsed at the bottom.
+- **Evidence against your first market (switchable):** one collapsible section per room. Rooms with a failure open by default; requirements without a result are folded away.
+- **Recorded, not checked:** values entered for parameters no authority checks, collapsed at the bottom. Every label and source is in the downloaded report.
 
 Status is always a glyph and a word as well as colour. The words are the same on screen, in the saved view and in the downloaded report: Non-compliant / Has gaps / Meets / Not enough data; Critical / Significant / Minor; Met / Not met / Needs value / No rule set. Every chart has a "View as table" option.
 

@@ -47,7 +47,7 @@
   // Notes the fix list carries, on screen and in the export.
   const NOTES = Object.freeze({
     order: "Most severe first; within a severity, the change that satisfies the most authorities comes first.",
-    draft: "Labels marked draft await expert confirmation.",
+    draft: "Labels marked draft and sources not yet cited await expert confirmation.",
     advisory: "Where an authority gives no number, the value is compared with the international/industry standard. This advisory group does not affect any authority's verdict.",
   });
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

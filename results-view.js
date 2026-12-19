@@ -35,6 +35,7 @@
   const SEVERITIES = ["Critical", "Significant", "Partial"];
   const SEV_GLYPH = { Critical: "!!!", Significant: "!!", Partial: "!" };
   const sevWord = RM.severityWord;
+  const PENDING = "Citation pending expert review"; // engine.js PENDING_CITATION
   const CELL = {
     fail: { glyph: "✗", word: STATUS_WORD.non_compliant },
     pass: { glyph: "✓", word: STATUS_WORD.compliant },
@@ -73,7 +74,7 @@
   // ------------------------------------------------------------ primitives
 
   const glyph = (h, g, extra) => h("span", { class: "glyph" + (extra ? " " + extra : ""), "aria-hidden": "true" }, g);
-  const srOnly = (h, t) => h("span", { class: "sr-only" }, t);
+  const srOnly = (h, t) => h("span", { class: "visually-hidden" }, t);
   // Long room names ("Filling (Vials/Ampoules/PFS)") may wrap after a slash.
   const breakable = (h, t) => String(t).split("/").flatMap((part, i) => (i ? [h("wbr", {}), "/" + part] : [part]));
 
@@ -165,7 +166,7 @@
 
   const figure = (h, className, title, takeaway, body) =>
     h("figure", { class: "rv-figure " + className }, [
-      h("figcaption", {}, [h("h4", { class: "fig-title" }, title), takeaway ? h("p", { class: "fig-takeaway" }, takeaway) : null]),
+      h("figcaption", {}, [title ? h("h4", { class: "fig-title" }, title) : null, takeaway ? h("p", { class: "fig-takeaway" }, takeaway) : null]),
     ].concat(body));
 
   // ------------------------------------------------------------ verdict per market
@@ -180,7 +181,7 @@
     const byKey = new Map(model.markets.map((m) => [m.key, m]));
     const rows = model.verdicts.map((v) => {
       const m = byKey.get(v.key);
-      const head = h("th", { scope: "row" }, [h("span", { class: "mx-place" }, m.place), v.target ? h("span", { class: "target-badge" }, "Your target") : null]);
+      const head = h("th", { scope: "row" }, h("span", { class: "mx-place" }, m.place));
       if (m.verdictKey === "not_covered") return h("tr", { class: "mx-row mx-quiet" }, [head, h("td", { class: "mx-note", colspan: "3" }, "Not covered by this dataset")]);
       if (!m.checked) return h("tr", { class: "mx-row mx-quiet" }, [head, h("td", { class: "mx-note", colspan: "3" }, "Nothing checked yet")]);
       return h("tr", { class: "mx-row" }, [head].concat(SEVERITIES.map((k) => {
@@ -196,7 +197,7 @@
       : `None of the ${plural(sev.total, "change")} is critical.`;
     return figure(h, "severity-matrix", "Gaps by authority and severity", takeaway, [
       scrollRegion(h, "Gaps by authority and severity", h("table", { class: "mx-table" }, [
-        h("caption", {}, "Gaps by authority and severity (one change can close a gap for several authorities)"),
+        h("caption", { class: "visually-hidden" }, "Gaps by authority and severity (one change can close a gap for several authorities)"),
         h("thead", {}, h("tr", {}, [h("th", { scope: "col" }, "Authority")].concat(SEVERITIES.map((k) => h("th", { scope: "col" }, sevWord(k)))))),
         h("tbody", {}, rows),
       ])),
@@ -208,7 +209,6 @@
   function verdictSection(h, s, model, { stale } = {}) {
     const id = nextId("verdicts");
     return h("section", { class: "results-verdicts", "aria-labelledby": id }, [
-      h("p", { class: "hero-kicker" }, stale ? "Read-only · as saved" : "Summary"),
       h("h3", { id }, "Verdict by market"),
       h("ul", { class: "verdict-list" }, model.verdicts.map((v) => h("li", { class: "verdict-item verdict-" + v.verdictKey }, [
         glyph(h, VERDICT_GLYPH[v.verdictKey] || "?", "verdict-glyph"),
@@ -234,7 +234,6 @@
     const v = VERDICT[m.verdictKey] || VERDICT.insufficient;
     const head = h("div", { class: "sc-head" }, [
       h("h5", { class: "sc-name" }, m.place),
-      m.target ? h("span", { class: "target-badge" }, "Your target") : null,
       h("span", { class: "verdict-badge verdict-" + m.verdictKey }, [glyph(h, v.glyph), h("span", { class: "verdict-word" }, v.word)]),
     ]);
     if (m.verdictKey === "not_covered") {
@@ -273,7 +272,7 @@
     const c = (m, k) => (k === "no_rule" ? m.counts.not_regulated + m.counts.not_covered : m.counts[k]);
     return h("section", { class: "scorecards" }, [
       h("h3", {}, "By authority"),
-      figure(h, "scorecard-figure", "How the facility performs against each authority", takeaway, [
+      figure(h, "scorecard-figure", null, takeaway, [
         h("ul", { class: "scorecard-list" }, model.markets.map((m) => scorecard(h, s, m))),
         h("p", { class: "chart-note" }, `The verdict is set by the worst gap severity, not by the bar: any critical gap makes it ${V.verdict.non_compliant}; any other gap means it ${lower(V.verdict.partial)}. The bar counts checked values only: met and not met.` +
           (withNoValue ? " Checks that need a value are not counted as met or not met." : "") +
@@ -298,15 +297,18 @@
       h("span", { class: "unlock-strip", "aria-hidden": "true" }, keys.map((mk) => h("span", {
         class: "unlock-cell" + (f.marketsFailing.includes(mk) ? " unlock-on" : "") + (f.basis === "fallback" ? " unlock-advisory" : ""),
       }, short(mk)))),
-      h("span", { class: "sr-only fix-satisfied-names" }, ": " + f.marketsFailing.map((mk) => marketName(labels, mk)).join(", ")),
+      h("span", { class: "visually-hidden fix-satisfied-names" }, ": " + f.marketsFailing.map((mk) => marketName(labels, mk)).join(", ")),
     ];
-    const source = Array.isArray(f.sources) ? h("p", { class: "fix-source" }, "Source: " + (f.sources.length ? f.sources.join("; ") : "No source recorded")) : null;
+    // Pending citations are said once, in the note above the list (the export lists them).
+    const cited = Array.isArray(f.sources) ? f.sources.filter((x) => x !== PENDING) : null;
+    const source = !cited || (f.sources.length && !cited.length) ? null
+      : h("p", { class: "fix-source" }, "Source: " + (cited.length ? cited.join("; ") : "No source recorded"));
     return h("li", { class: "fix fix-row fix-" + f.basis + " fix-sev-" + sev + (f.mandatory ? " fix-mandatory" : "") }, [
       h("div", { class: "fix-head" }, [
-        h("span", { class: "sev-chip" }, [h("span", { class: "swatch sw-sev-" + sev, "aria-hidden": "true" }), glyph(h, SEV_GLYPH[f.severity]), sevWord(f.severity)]),
-        h("span", { class: "fix-obligation ob-" + f.group }, f.labelText || ""),
+        h("span", { class: "sev-chip" }, [glyph(h, SEV_GLYPH[f.severity]), sevWord(f.severity)]),
+        f.mandatory ? h("span", { class: "fix-obligation ob-" + f.group }, f.labelText || "") : null,
       ]),
-      h("p", { class: "fix-title" }, f.title || `${f.label} · ${f.roomLabel}`),
+      f.change ? null : h("p", { class: "fix-title" }, f.title || `${f.label} · ${f.roomLabel}`),
       h("p", { class: "fix-change" + (f.change ? "" : " fix-change-missing") }, f.change || "Re-evaluate with current data to see the suggested change."),
       h("div", { class: "fix-meta" }, f.basis === "authority"
         ? [h("span", { class: "fix-satisfies" }, `Satisfies ${f.satisfies} of ${plural(f.of, "authority", "authorities")}`)].concat(markets)
@@ -342,7 +344,7 @@
     };
     const holder = h("div", { class: "fix-lists" }, lists(fixes, "changes"));
     if (!(fixes.some((f) => f.mandatory) && fixes.some((f) => !f.mandatory))) return h("div", { class: "gap-group gap-gaps" }, [holder]);
-    const status = h("p", { class: "sr-only fix-filter-status", role: "status" }, "");
+    const status = h("p", { class: "visually-hidden fix-filter-status", role: "status" }, "");
     let on = false;
     const button = h("button", {
       type: "button", class: "secondary small fix-filter", "aria-pressed": "false",
@@ -367,12 +369,13 @@
     const body = [h("h3", {}, "What to fix first")];
     if (!main.length) {
       const checked = model.markets.some((m) => m.checked);
+      // The headline above already gives the full sentence; say it short here.
       body.push(checked
-        ? h("p", { class: "positive-note" }, [glyph(h, "✓", "glyph-ok"), RM.fixSummary(model)])
-        : h("p", { class: "section-lede" }, RM.fixSummary(model)));
+        ? h("p", { class: "positive-note" }, [glyph(h, "✓", "glyph-ok"), "Nothing to fix."])
+        : h("p", { class: "section-lede" }, "Enter values to see what to fix."));
     } else {
       body.push(h("p", { class: "section-lede" }, RM.NOTES.order));
-      if (main.some((f) => f.draft)) body.push(h("p", { class: "chart-note fix-draft-note" }, RM.NOTES.draft));
+      if (main.some((f) => f.draft || (f.sources || []).includes(PENDING))) body.push(h("p", { class: "chart-note fix-draft-note" }, RM.NOTES.draft));
       body.push(rankedList(h, main, labels, covered));
     }
     if (advisory.fixes.length) {
@@ -439,11 +442,11 @@
           if (e && e.currentTarget) e.currentTarget.hidden = true;
         } }, `Show all ${gapRooms.length} rooms`)
       : null;
-    const legend = SEVERITIES.map((k) => legendItem(h, "sw-cell-worst-" + k.toLowerCase(), "✗", `not met, worst ${sevWord(k).toLowerCase()} (count of gaps)`))
+    const legend = SEVERITIES.map((k) => legendItem(h, "sw-cell-worst-" + k.toLowerCase(), "✗", `not met, worst ${sevWord(k).toLowerCase()}`))
       .concat(["pass", "empty", "na"].map((k) => legendItem(h, "sw-cell-" + k, CELL[k].glyph, CELL[k].word)));
     return h("section", { class: "room-grid" }, [
       h("h3", {}, "Room by authority"),
-      figure(h, "grid-figure", "Where the gaps are", takeaway, [
+      figure(h, "grid-figure", null, takeaway, [
         h("ul", { class: "legend grid-legend" }, legend),
         h("div", { class: "grid-scroll", "data-region-label": "Rooms with a gap, by authority" },
           h("table", { class: "room-table" }, [
@@ -618,7 +621,7 @@
         .forEach(([mk, b]) => tableRows.push([`${g.label} — ${g.roomLabel}`, marketName(labels, mk), boundText(b.min, b.max, g.unit), enteredText(g.entered, g.unit), STATUS_WORD[b.status]]));
       if (g.fallback) tableRows.push([`${g.label} — ${g.roomLabel}`, "International standard (advisory)", boundText(g.fallback.min, g.fallback.max, g.unit), enteredText(g.entered, g.unit), STATUS_WORD[g.fallback.status] || g.fallback.status]);
     });
-    body.push(figure(h, "numeric-figure", "How far off are the entered values?", takeaway, [
+    body.push(figure(h, "numeric-figure", null, takeaway, [
       h("ul", { class: "legend numeric-legend" }, [
         h("li", { class: "legend-item" }, [h("span", { class: "swatch sw-band-neutral", "aria-hidden": "true" }), glyph(h, "▭"), h("span", { class: "legend-text" }, "required range (fades where there is no limit)")]),
         h("li", { class: "legend-item" }, [h("span", { class: "swatch sw-miss", "aria-hidden": "true" }), glyph(h, "✗"), h("span", { class: "legend-text" }, "gap to the limit")]),
@@ -626,7 +629,7 @@
         h("li", { class: "legend-item" }, [h("span", { class: "swatch sw-marker", "aria-hidden": "true" }), glyph(h, "|"), h("span", { class: "legend-text" }, "entered value")]),
       ]),
       h("ul", { class: "bullets" }, shown.map((g) => bulletItem(h, s, g, labels))),
-      failing.length > NUMERIC_LIMIT ? h("p", { class: "chart-note" }, `Showing ${NUMERIC_LIMIT} of ${failing.length} values; the rest are in Full detail below.`) : null,
+      failing.length > NUMERIC_LIMIT ? h("p", { class: "chart-note" }, `Showing ${NUMERIC_LIMIT} of ${failing.length} values.`) : null,
       tableView(h, "Entered values against each requirement", ["Parameter", "Authority", "Required", "Entered", "Result"], tableRows),
     ]));
     return h("section", { class: "numeric-section" }, body);

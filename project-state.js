@@ -173,10 +173,8 @@
     const markets = val("targetMarkets");
     const droppable = (k) => typeof k === "string" && isAuthority(k) && !covered(k);
     out.targetMarkets = checkIdList(Array.isArray(markets) ? markets.filter((k) => !droppable(k)) : markets, isAuthority, "targetMarkets", errors);
-    if (!hasOwn(raw, "primaryAuthority")) {
-      out.primaryAuthority = out.targetMarkets.find(covered) || null; // saved before the field existed
-    } else if (raw.primaryAuthority === null) {
-      out.primaryAuthority = null; // the planner hasn't chosen yet; Step 1 asks before Next
+    if (!hasOwn(raw, "primaryAuthority") || raw.primaryAuthority === null) {
+      out.primaryAuthority = out.targetMarkets.find(covered) || null; // saved before the field existed, or before a choice was made
     } else {
       const pa = raw.primaryAuthority;
       if (typeof pa !== "string" || !covered(pa) || !out.targetMarkets.includes(pa)) {
@@ -236,12 +234,11 @@
   }
 
   // Keep the primary authority consistent with the chosen markets: a still-
-  // selected choice stays; a single market is the obvious primary; otherwise
-  // the planner is asked to choose (null).
+  // selected choice stays; otherwise the first chosen market.
   function ensurePrimary(state) {
     const markets = state.targetMarkets || [];
     if (markets.includes(state.primaryAuthority)) return state;
-    state.primaryAuthority = markets.length === 1 ? markets[0] : null;
+    state.primaryAuthority = markets[0] || null; // Step 1 no longer asks; Results' switcher can still change the view
     return state;
   }
 

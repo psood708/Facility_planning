@@ -104,8 +104,12 @@ test("every chart is a figure with a caption, a labelled SVG and a table view", 
   const figures = all(page, tag("figure"));
   assert.ok(figures.length >= 3);
   for (const f of figures) {
-    assert.ok(find(f, tag("figcaption")), "figcaption");
-    assert.equal(find(find(f, tag("figcaption")), cls("fig-title")).tag, "h4", "the figure title is a heading");
+    const cap = find(f, tag("figcaption"));
+    assert.ok(cap, "figcaption");
+    // A figure under its own section heading carries only its takeaway; a title, when present, is a heading.
+    const title = find(cap, cls("fig-title"));
+    if (title) assert.equal(title.tag, "h4", "the figure title is a heading");
+    else assert.ok(text(cap).length > 10, "the caption says the takeaway");
     const table = find(f, tag("table"));
     assert.ok(table, "figure has a table (or table view)");
     assert.ok(find(table, tag("caption")), "table caption");
@@ -212,7 +216,7 @@ function report(st = demo(), opts = {}) {
   return view.resultsPage(h, s, m, { labels: LABELS, ...opts });
 }
 
-test("fix list: one list, most severe first; each fix has a title, the change, a severity chip and a label tag", () => {
+test("fix list: one list, most severe first; each fix has the change and a severity chip, a tag only when mandatory", () => {
   const page = report();
   const list = find(page, cls("fix-list"));
   const rows = all(find(list, cls("gap-gaps")), cls("fix-row"));
@@ -221,12 +225,15 @@ test("fix list: one list, most severe first; each fix has a title, the change, a
   const sev = rows.map((r) => text(find(r, cls("sev-chip"))).replace(/[!\s]/g, ""));
   assert.deepEqual(sev.map((x) => RANK[x]), sev.map((x) => RANK[x]).slice().sort((a, b) => a - b), sev.join(","));
   for (const r of rows) {
-    assert.match(text(find(r, cls("fix-title"))), / · /);
+    assert.equal(find(r, cls("fix-title")), null, "the change sentence names the room and value; no second title");
     assert.ok(text(find(r, cls("fix-change"))).length > 25, "each gap states its suggested change");
-    assert.match(text(find(r, cls("fix-obligation"))), /^(Mandatory|Recommended)( \(draft\))?$|^Not yet classified$/);
+    const tagNode = find(r, cls("fix-obligation"));
+    if (cls("fix-mandatory")(r)) assert.match(text(tagNode), /^Mandatory( \(draft\))?$/);
+    else assert.equal(tagNode, null, "no tag on non-mandatory fixes");
+    assert.equal(find(r, cls("swatch")), null, "severity is glyph + word + rail, no extra swatch");
     assert.match(text(r), /Satisfies \d of 6 authorities/);
   }
-  assert.match(text(list), /Labels marked draft await expert confirmation/);
+  assert.match(text(list), /Labels marked draft and sources not yet cited await expert confirmation/);
 });
 
 test("fix list: top 3, the rest behind 'Show all'", () => {
@@ -283,13 +290,15 @@ test("advisory suggestions are a quiet, collapsed group that says it affects no 
   assert.match(text(adv), /does not affect/i);
 });
 
-test("scorecards cover all six authorities and mark the planner's target markets", () => {
+test("scorecards cover all six authorities; only the verdict list marks the planner's targets", () => {
   const page = report(demo({ targetMarkets: ["schedule_m", "pics"] }));
   const cards = all(find(page, cls("scorecards")), cls("scorecard"));
   assert.equal(cards.length, 6);
-  const marked = cards.filter((c) => /Your target/.test(text(c))).map((c) => text(c));
+  assert.equal(cards.filter((c) => /Your target/.test(text(c))).length, 0);
+  const marked = all(find(page, cls("verdict-list")), cls("verdict-item")).filter((c) => /Your target/.test(text(c))).map((c) => text(c));
   assert.equal(marked.length, 2);
   assert.ok(marked.some((t) => /EU-GMP \/ PIC\/S/.test(t)));
+  assert.equal((text(page).match(/Your target/g) || []).length, 2, "said once per target");
 });
 
 // Every room selected, each too small: many rooms with a gap.
@@ -463,7 +472,8 @@ test("stale (as saved): no numeric charts, re-evaluate note, labelled as saved",
   const st = demo();
   const m = model.build(snap.compact(engine.evaluateAll(DATA, st), st), LABELS);
   const page = view.resultsPage(h, s, m, { stale: true, labels: LABELS });
-  assert.match(text(page), /as saved/i);
+  // "as saved" is the heading around this page (ProjectsView.snapshotSummary).
+  assert.match(text(require("../projects-view.js").snapshotSummary(h, s, snap.compact(engine.evaluateAll(DATA, st), st), LABELS, null, [])), /Results as saved/);
   assert.match(text(page), /Detailed numeric comparison is available after re-evaluating/);
   assert.equal(find(page, cls("bullet")), null);
   assert.equal(find(page, (n) => n.tag === "input" || n.tag === "select"), null);
@@ -610,11 +620,12 @@ test("wording reflects that every covered authority is compared", () => {
   assert.doesNotMatch(t, /selected authorit/i);
 });
 
-test("each gap on screen shows its label and source; the page states the benchmark data date", () => {
+test("a gap shows its source unless the citation is still pending; the page states the benchmark data date", () => {
   const page = report(demo(), { dataDate: "2026-11-24" });
   for (const it of all(page, cls("fix-row"))) {
-    assert.match(text(find(it, cls("fix-obligation"))), /^(Mandatory|Recommended)( \(draft\))?$|^Not yet classified$|^Advisory \(international standard\)$/);
-    assert.match(text(find(it, cls("fix-source"))), /^Source: .{3,}/);
+    const src = text(find(it, cls("fix-source")));
+    assert.doesNotMatch(src, /pending/i, "pending citations are said once, in the note above the list");
+    if (src) assert.match(src, /^Source: .{3,}/);
   }
   assert.match(text(find(page, cls("data-date"))), /Benchmark data as of 24 Nov 2026/);
 });
