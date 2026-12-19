@@ -81,6 +81,15 @@ async function openWizard(page) {
   await audit(page, "PDF review screen");
   await page.setViewportSize({ width: 390, height: 844 });
   await audit(page, "PDF review screen");
+  // WCAG 2.4.11: a focused control is never hidden behind a sticky bar.
+  const hidden = await page.evaluate(() => [...document.querySelectorAll("#step-1 .intake-review input, #step-1 .intake-review button")].filter((el) => {
+    el.focus();
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const label = el.id ? document.querySelector(`label[for="${el.id}"]`) : null;
+    return !(top && (el.contains(top) || top.contains(el) || (label && label.contains(top))));
+  }).length);
+  check("PDF review at 390 px: no focused control is hidden behind a sticky bar", hidden === 0, `${hidden} hidden`);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Untick the capping room's area, then fill.
