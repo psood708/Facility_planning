@@ -259,7 +259,7 @@ function renderStep1() {
   // it follows the first ticked market (ensurePrimary).
   const markets = WizardView.marketChoices(DATA.authorities, state);
   panel.appendChild(h("div", { class: "section" }, groupField(n, "targetMarkets", {
-    legend: "Target regulatory markets",
+    legend: "Markets you want to meet",
     hint: "Tick every market you sell into. India is ticked for you.",
     children: [
       h("div", { class: "market-grid" }, markets.choices.map((m) => checkRow("mkt-" + m.key, m.checked, (on) => {
@@ -268,6 +268,16 @@ function renderStep1() {
       }, m.label))),
       markets.unavailable.length ? h("p", { class: "field-note" }, "Not available yet: " + markets.unavailable.join(", ") + ".") : null,
     ],
+  })));
+
+  // Optional: what the site is certified or inspected against now (same cards as markets).
+  const held = WizardView.marketChoices(DATA.authorities, { targetMarkets: state.currentCompliance });
+  panel.appendChild(h("div", { class: "section" }, groupField(n, "currentCompliance", {
+    legend: "Standards the site meets today",
+    hint: "Read from your Site Master File when you upload one. Tick any you hold now.",
+    children: [h("div", { class: "market-grid" }, held.choices.map((m) => checkRow("held-" + m.key, m.checked, (on) => {
+      state.currentCompliance = state.currentCompliance.filter((k) => !m.keys.includes(k)).concat(on ? m.keys : []);
+    }, m.label)))],
   })));
 
   root.appendChild(panel);
