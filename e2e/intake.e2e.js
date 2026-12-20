@@ -26,6 +26,8 @@ const SHEET = `<!doctype html><html><head><meta charset="utf-8"><style>
 </body></html>`;
 
 async function audit(page, scene) {
+  // The panel fades in on a phase change; axe would measure contrast mid-fade.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
   await page.evaluate(AXE);
   const violations = await page.evaluate(async (tags) => {
     const r = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] });

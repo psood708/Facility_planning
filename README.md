@@ -65,7 +65,7 @@ For the browser tests, set `CHROME_PATH`, or run `npx playwright install chromiu
 
 ## Filling the wizard from a PDF
 
-Step 1 has an optional **Fill from a document** panel. Pick a PDF that describes the facility (a room data sheet, specification, printed report, scan or layout drawing):
+Step 1 has an optional **Start from your Site Master File** panel. Pick or drop a PDF that describes the facility: a Site Master File, room data sheet, specification, printed report, scan or layout drawing. A Site Master File (PIC/S PE 008-4 chapters, or India's Appendix-I headings) is recognised: the standards the site holds come from its §1 (GMP inspections and certificates) and are offered for "Standards the site meets today"; facility values are taken only from its §4 (premises, HVAC, water, utilities, equipment), and the review groups rows under its section headings.
 
 - **Read on the planner's computer.** The PDF is never uploaded or stored. pdf.js reads the text of typed pages. Pages without text (scans, image-only drawings) are rendered and read with Tesseract OCR, up to 40 such pages. Limits: 25 MB, 200 pages.
 - **Matched to the dataset's own names.** Values are found in four places:
@@ -75,7 +75,7 @@ Step 1 has an optional **Fill from a document** panel. Pick a PDF that describes
   - short labels on drawings
 
   Units are converted and the conversion is disclosed (sq ft → m², °F → °C, mmWC/inWC → Pa). Synonyms live in one editable file, `intake-vocab.js`.
-- **Reviewed before anything changes.** Every value shows the page and line it came from, a confidence label (High/Medium/Low) and anything it would replace.
+- **Reviewed before anything changes.** Every value shows the page and line it came from, a confidence label where it is Medium or Low (ticked = High) and anything it would replace.
   - Only high-confidence new values start ticked.
   - Different values found for the same field are an unanswered choice.
   - Values that already match the project are only counted.

@@ -112,14 +112,14 @@ We'll know we're right when a planner can upload their SMF and name their top th
 
 | # | Phase | Owner | Status | Parallel | Depends | Merge gate |
 |---|---|---|---|---|---|---|
-| 1A | Engine text fixes, `headroom()`, analysis model (cross-compliance, critical factors, upgrade path, expansion) | agent (worktree) | in-progress | with 1B | - | `npm test` green; contract reported |
-| 1B | `currentCompliance` state, step-1 "meets today", SMF extractor with `held` candidates, review grouped by section | agent (worktree) | in-progress | with 1A | - | `npm test` green; existing intake tests unchanged |
+| 1A | Engine text fixes, `headroom()`, analysis model (cross-compliance, critical factors, upgrade path, expansion) | agent (worktree) | complete (9877a48) | with 1B | - | `npm test` green; contract reported |
+| 1B | `currentCompliance` state, step-1 "meets today", SMF extractor with `held` candidates, review grouped by section | agent (worktree) | complete (1c2ca8a) | with 1A | - | `npm test` green; existing intake tests unchanged |
 | 1C | Expert sheet for retrofit tiers, suspect-value questions, this PRD | integrator | complete | - | - | files reviewed |
-| 2 | Results sections and downloaded report for the four answers; parity tests | agent | pending | - | 1A, 1B | `npm test`; a11y e2e; export parity |
+| 2A | Results sections and downloaded report for the four answers, plus the results-page design items; parity tests | agent (worktree) | complete | with 2B | 1A, 1B | `npm test`; a11y + projects e2e; export parity |
 | 3 | Tune the SMF reader on real SMFs | integrator | blocked: needs the SMF folder | - | 1B | Success metrics measured on 3 files |
-| 4 | Minimal UI rework, following the design audit | agent | pending | - | 2 | `npm test`; a11y e2e at 390 and 1440 px |
+| 2B | Minimal UI rework and animations for every screen except results | agent (worktree) | complete | with 2A | 1B | `npm test`; a11y, sign-in, intake e2e at 390 and 1440 px |
 
-**Parallelism:** 1A and 1B own separate files (1A: `engine.js`, `results-model.js`; 1B: `project-state.js`, `intake-*.js`, step 1 in `app.js`). They share only the `currentCompliance` contract. Phase 2 needs both. Phase 4 touches every screen, so it runs last.
+**Parallelism:** 1A and 1B own separate files (1A: `engine.js`, `results-model.js`; 1B: `project-state.js`, `intake-*.js`, step 1 in `app.js`). They share only the `currentCompliance` contract. Phase 2 needs both. 2A owns the results files (`results-view.js`, `report-export.js`, `results.css`, `renderResults`); 2B owns `styles.css`, `intake-view.js`, `projects-view.js` and the rest of `app.js`.
 
 ---
 

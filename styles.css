@@ -540,7 +540,7 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   .check-row input:focus-visible { outline: none; }
 }
 
-.badge, .target-badge, .fix-obligation {
+.badge, .fix-obligation {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
