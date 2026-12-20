@@ -1252,6 +1252,10 @@ function renderSignIn() {
         button.removeAttribute("aria-busy");
         clear(button);
         button.appendChild(document.createTextNode("Email me a sign-in link"));
+        // A bad address: mark the field and put the cursor back in it.
+        const bad = !r.ok && r.reason === "invalid_email";
+        if (bad) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+        input.setAttribute("aria-describedby", bad ? "signin-email-hint signin-status" : "signin-email-hint");
         if (r.ok) {
           setNotice(status, `Check your inbox — sent to ${Auth.normalizeEmail(input.value)}. The link works once and expires after 1 hour.`, false);
           form.hidden = true;
@@ -1260,10 +1264,6 @@ function renderSignIn() {
           return;
         }
         setNotice(status, SIGNIN_MESSAGES[r.reason] || SIGNIN_MESSAGES.network, true);
-        // A bad address: mark the field and put the cursor back in it.
-        const bad = !r.ok && r.reason === "invalid_email";
-        if (bad) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
-        input.setAttribute("aria-describedby", bad ? "signin-email-hint signin-status" : "signin-email-hint");
         if (bad) input.focus();
       },
     },
