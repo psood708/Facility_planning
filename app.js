@@ -74,6 +74,17 @@ function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+// Entrance for a node that just joined the page: a fade, plus a short move
+// (from: a CSS transform) unless the user asked for reduced motion, which
+// keeps a 150ms fade only. WAAPI sets no inline style (CSP). Easing matches
+// --ease-out in styles.css.
+function animateIn(node, from, duration = 150) {
+  if (!node.animate) return null;
+  const still = !from || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  return node.animate(still ? { opacity: [0, 1] } : { opacity: [0, 1], transform: [from, "none"] },
+    { duration: still ? 150 : duration, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+
 // ---------------------------------------------------------------------
 // Data loading
 // ---------------------------------------------------------------------
@@ -419,6 +430,10 @@ function applyRoomFilter() {
 
 let intake = { phase: "idle" };
 let intakeHost = null;
+// Phase of the panel last put on screen: only a change of phase (upload →
+// reading → review → summary) animates, not Step 1 re-rendering on every pick.
+let intakeShown = "idle";
+let intakeAnim = null;
 // "<room id or facility>|<param id>" -> "From <file> p.N"; this session only, cleared on edit.
 const intakeNotes = new Map();
 const intakeNoteKey = (scope, paramId) => `${scope || "facility"}|${paramId}`;
@@ -464,6 +479,12 @@ function renderIntake() {
   }
   clear(intakeHost);
   intakeHost.appendChild(node);
+  if (intake.phase !== intakeShown) {
+    intakeShown = intake.phase;
+    if (intakeAnim) intakeAnim.cancel();
+    // A failure (not a PDF, nothing filled) appears at once, like other errors.
+    intakeAnim = intake.error || (intake.errors || []).length ? null : animateIn(node, "translateY(4px)", 200);
+  }
 }
 
 async function readIntake(file) {
@@ -974,6 +995,7 @@ function announce(text) {
 function showStep(n, opts = {}) {
   if (!stepErrors || stepErrors.step !== n) stepErrors = null;
   state.step = n;
+  intakeShown = intake.phase; // a step change never animates the PDF panel
   [1, 2, 3, 4].forEach((i) => {
     document.getElementById("step-" + i).hidden = i !== n;
   });
@@ -1050,10 +1072,9 @@ let SESSION = null;
 let AUTH_LINK_ERROR = false; // the email link that opened the app was invalid or expired
 let currentView = null;
 
-// Smooth scrolling unless the user asked for reduced motion.
+// Instant: a new step (or the unsaved-changes prompt) is simply there.
 function scrollToTop() {
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+  window.scrollTo(0, 0);
 }
 
 const VIEWS = ["view-signin", "view-projects", "view-message", "view-wizard"];
@@ -1432,8 +1453,6 @@ function renderProjectBar() {
   if (!CURRENT) { bar.hidden = true; return; }
   bar.hidden = false;
   const status = h("span", { class: "save-status", role: "status" }, saveMessage || "");
-  if (saveMessage) announce(saveMessage); // the persistent live region is read reliably; a new one may not be
-  saveMessage = null;
   const save = h("button", { type: "button", id: "btn-save", onclick: () => saveCurrent(save, status) }, CURRENT.id ? "Save changes" : "Save project");
   bar.appendChild(
     h("div", { class: "panel project-bar" }, [
@@ -1464,6 +1483,11 @@ function renderProjectBar() {
       CURRENT.reevaluated ? null : ProjectsView.resultsNotice(h, CURRENT.results, { onReevaluate: reevaluate }),
     ])
   );
+  if (saveMessage) {
+    announce(saveMessage); // the persistent live region is read reliably; a new one may not be
+    animateIn(status);
+  }
+  saveMessage = null;
 }
 
 // Re-rendering the bar replaces its buttons; keep keyboard focus in the bar.

@@ -725,12 +725,19 @@ table.results-table td { font-variant-numeric: tabular-nums; }
 .snapshot-summary h2 { margin-bottom: var(--space-3); }
 
 /* ================================================================ motion */
-@media (prefers-reduced-motion: no-preference) {
-  button, .choice-card, .check-row, input, select, textarea { transition: background-color .12s, border-color .12s; }
-  html { scroll-behavior: auto; }
-}
+/* Colours fade and presses ease back. Step changes, errors, focus rings, the
+ * wizard bar, banners and <details> panels never move. The PDF panel's phase
+ * change and the save message enter via WAAPI (animateIn() in app.js). */
+button, .file-button { transition: background-color .12s, border-color .12s, transform 100ms var(--ease-out); }
+.choice-card, .check-row, input, select, textarea { transition: background-color .12s, border-color .12s; }
+.intake-panel { transition: border-color 150ms ease, background-color 150ms ease; }
+/* The delete confirmation slides in beside its row; Cancel hides it at once. */
+.confirm-delete { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+@starting-style { .confirm-delete { opacity: 0; transform: translateX(-4px); } }
+/* Reduced motion: short colour and opacity fades stay; transform is dropped
+ * from every transition, so nothing moves. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { transition-property: background-color, border-color, color, opacity !important; animation: none !important; }
 }
 
 /* ================================================================ forced colours (Windows High Contrast) */
