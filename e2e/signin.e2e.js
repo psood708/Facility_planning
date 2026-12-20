@@ -26,6 +26,10 @@ const { APP, launch, check, linkFor, collectErrors, uniqueEmail } = require("./l
   await page.click("form.signin-form button");
   await page.waitForFunction(() => /inbox/.test(document.querySelector("#view-signin .notice[role=status]")?.textContent || ""));
   check("link requested → 'check your inbox'", true);
+  check("the confirmation replaces the form, names the address and takes focus",
+    !(await page.isVisible("form.signin-form")) && (await page.textContent("#signin-status")).includes(email) &&
+    (await page.evaluate(() => document.activeElement && document.activeElement.id === "signin-status")) &&
+    (await page.isVisible("#view-signin button:has-text('Use a different email')")));
 
   const { href, subject } = await linkFor(email);
   check("email arrived", !!href, subject);

@@ -1148,7 +1148,6 @@ function renderAccountBar() {
 }
 
 const SIGNIN_MESSAGES = {
-  ok: "Check your inbox — a sign-in link is on its way. It works once and expires after 1 hour.",
   invalid_email: "Enter a valid email address.",
   rate_limited: "Too many requests. Wait a minute, then try again.",
   network: "Couldn't reach the server. Check your connection and try again.",
@@ -1188,8 +1187,9 @@ function renderSignIn() {
     panel.appendChild(h("div", { class: "notice notice-error", role: "alert" }, "That sign-in link has expired or was already used. Request a new one below."));
   }
   // One status region for every outcome (role="status": announced politely,
-  // and kept in place so repeated messages are read again).
-  const status = h("div", { class: "notice", id: "signin-status", role: "status", hidden: "hidden" });
+  // and kept in place so repeated messages are read again). After a send it
+  // replaces the form and takes focus.
+  const status = h("div", { class: "notice", id: "signin-status", role: "status", tabindex: "-1", hidden: "hidden" });
   const input = h("input", {
     type: "email", id: "signin-email", name: "email", autocomplete: "email", inputmode: "email",
     required: "required", maxlength: "254", spellcheck: "false", "aria-describedby": "signin-email-hint",
@@ -1229,8 +1229,15 @@ function renderSignIn() {
         button.disabled = false;
         button.removeAttribute("aria-busy");
         clear(button);
-        button.appendChild(document.createTextNode(r.ok ? "Send another link" : "Email me a sign-in link"));
-        setNotice(status, SIGNIN_MESSAGES[r.ok ? "ok" : r.reason] || SIGNIN_MESSAGES.network, !r.ok);
+        button.appendChild(document.createTextNode("Email me a sign-in link"));
+        if (r.ok) {
+          setNotice(status, `Check your inbox — sent to ${Auth.normalizeEmail(input.value)}. The link works once and expires after 1 hour.`, false);
+          form.hidden = true;
+          again.hidden = false;
+          status.focus();
+          return;
+        }
+        setNotice(status, SIGNIN_MESSAGES[r.reason] || SIGNIN_MESSAGES.network, true);
         // A bad address: mark the field and put the cursor back in it.
         const bad = !r.ok && r.reason === "invalid_email";
         if (bad) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
@@ -1248,10 +1255,17 @@ function renderSignIn() {
       button,
     ]
   );
+  const again = h("button", { type: "button", class: "link-button", hidden: "hidden", onclick: () => {
+    form.hidden = false;
+    again.hidden = true;
+    status.hidden = true;
+    input.focus();
+  } }, "Use a different email");
   panel.firstChild.setAttribute("id", "signin-title");
   panel.appendChild(form);
   panel.appendChild(status);
-  panel.appendChild(h("p", { class: "signin-footnote" }, "Results are advisory and are not a regulatory sign-off. Projects not edited for 6 months are deleted, with a 30-day warning first."));
+  panel.appendChild(again);
+  panel.appendChild(h("p", { class: "signin-footnote" }, "Projects not edited for 6 months are deleted, with a 30-day warning first."));
   root.appendChild(panel);
   input.focus && input.focus();
 }
