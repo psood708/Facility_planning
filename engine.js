@@ -458,8 +458,21 @@
     return [...new Set(results.map((r) => (r.provenance ? r.provenance.citationLabel : PENDING_CITATION)))];
   }
 
+  // A range with one side left blank reads in words ("up to 25"), never "null–25".
   function enteredText(entered) {
-    return typeof entered === "object" && entered !== null ? `${entered.min}–${entered.max}` : entered;
+    if (typeof entered !== "object" || entered === null) return entered;
+    const { min, max } = entered;
+    if (min == null) return max == null ? "not entered" : `up to ${max}`;
+    if (max == null) return `at least ${min}`;
+    return min === max ? `${min}` : `${min}–${max}`;
+  }
+
+  // "Adjust X from 19–24 to fall within 18–22 °C"; bounds that meet read "to 20 ACH".
+  function numericChange(name, entered, min, max, unit) {
+    const u = unit ? ` ${unit}` : "";
+    const from = `${name} from ${enteredText(entered)}`;
+    if (min != null && max != null) return min === max ? `Adjust ${from} to ${min}${u}` : `Adjust ${from} to fall within ${min}–${max}${u}`;
+    return min != null ? `Increase ${from} to at least ${min}${u}` : `Decrease ${from} to at most ${max}${u}`;
   }
 
   // Advisory suggestion for a row where no selected authority failed, but the
@@ -471,13 +484,10 @@
     });
     if (!markets.length) return null;
     const fb = row.evalResult.perMarket[markets[0]].fallback;
-    const unit = row.threshold.unit ? ` ${row.threshold.unit}` : "";
     const why = `to meet the international/industry standard (fallback; not specified by ${labelList(DATA, markets)})`;
-    let change;
-    if (fb.required) change = `Upgrade ${row.param.name}${roomLabel} from '${row.entered}' to '${fb.required}'`;
-    else if (fb.min != null && fb.max != null) change = `Adjust ${row.param.name}${roomLabel} from ${enteredText(row.entered)} to fall within ${fb.min}–${fb.max}${unit}`;
-    else if (fb.min != null) change = `Increase ${row.param.name}${roomLabel} from ${enteredText(row.entered)} to at least ${fb.min}${unit}`;
-    else change = `Decrease ${row.param.name}${roomLabel} from ${enteredText(row.entered)} to at most ${fb.max}${unit}`;
+    const change = fb.required
+      ? `Upgrade ${row.param.name}${roomLabel} from '${row.entered}' to '${fb.required}'`
+      : numericChange(row.param.name + roomLabel, row.entered, fb.min, fb.max, row.threshold.unit);
     return {
       severity,
       text: `${change} ${why}.${fb.note ? ` Reference: ${fb.note}.` : ""}`,
@@ -504,6 +514,8 @@
         return;
       }
       const failingResults = failingMarkets.map((mk) => row.evalResult.perMarket[mk]);
+      // Name every authority the change satisfies (the fix's "Satisfies N of M"), not only the one setting the bound.
+      const satisfies = labelList(DATA, failingMarkets);
       let text;
 
       if (row.areaOverride) {
@@ -511,21 +523,13 @@
       } else if (row.gradeOverride) {
         text = `Upgrade Cleanroom Grade${roomLabel} from '${row.entered ?? "not entered"}' to '${row.gradeOverride.required}' — this is this room's designated grade per the Room-Zone Master List.`;
       } else if (row.threshold.type === "categorical") {
-        const { category, driving } = strictestCategory(DATA, row.threshold, failingMarkets.length ? failingMarkets : state.targetMarkets);
-        text = `Upgrade ${row.param.name}${roomLabel} from '${row.entered}' to '${category}' to meet ${labelList(DATA, driving)}'s classification requirement.`;
+        const { category } = strictestCategory(DATA, row.threshold, failingMarkets);
+        text = `Upgrade ${row.param.name}${roomLabel} from '${row.entered}' to '${category}' to satisfy ${satisfies}.`;
       } else {
-        const { min, max, drivingMin, drivingMax } = strictestBound(DATA, row.threshold, failingMarkets.length ? failingMarkets : state.targetMarkets);
-        const unit = row.threshold.unit || "";
-        const enteredDisplay = typeof row.entered === "object" ? `${row.entered.min}–${row.entered.max}` : row.entered;
-        if (min != null && max != null) {
-          text = `Adjust ${row.param.name}${roomLabel} from ${enteredDisplay} to fall within ${min}–${max} ${unit} to satisfy ${labelList(DATA, [...new Set([...drivingMin, ...drivingMax])])}.`;
-        } else if (min != null) {
-          text = `Increase ${row.param.name}${roomLabel} from ${enteredDisplay} to at least ${min} ${unit} to satisfy ${labelList(DATA, drivingMin)}.`;
-        } else if (max != null) {
-          text = `Decrease ${row.param.name}${roomLabel} from ${enteredDisplay} to at most ${max} ${unit} to satisfy ${labelList(DATA, drivingMax)}.`;
-        } else {
-          text = `Review ${row.param.name}${roomLabel} — currently non-compliant with ${labelList(DATA, failingMarkets)}.`;
-        }
+        const { min, max } = strictestBound(DATA, row.threshold, failingMarkets);
+        text = min == null && max == null
+          ? `Review ${row.param.name}${roomLabel} — currently non-compliant with ${satisfies}.`
+          : `${numericChange(row.param.name + roomLabel, row.entered, min, max, row.threshold.unit)} to satisfy ${satisfies}.`;
       }
       const obligation = strongestObligation(failingResults);
       recs.push({
@@ -593,9 +597,50 @@
     };
   }
 
+  // Room to expand: for each entered value, the strictest figure across every
+  // covered authority, who sets it, and whether the value meets it
+  // (meetsAll) and the planner's own targets (meetsTargets). Live only.
+  function headroom(DATA, state) {
+    const rs = reportState(DATA, state);
+    const all = rs.targetMarkets;
+    const targets = state.targetMarkets.map((mk) => reportKeyFor(DATA, mk)).filter(Boolean);
+    const out = [];
+    buildEvaluationRows(DATA, rs).forEach((row) => {
+      // Area and grade rows carry one synthesized figure (and checklist rows none), so there is no cross-authority bound.
+      if (row.areaOverride || row.gradeOverride || isBlank(row.entered)) return;
+      const per = row.evalResult.perMarket;
+      const statusOf = (mk) => (per[mk] || {}).status;
+      // No covered authority sets a figure: nothing to keep room for.
+      if (!all.some((mk) => statusOf(mk) === "compliant" || statusOf(mk) === "non_compliant")) return;
+      const t = row.threshold;
+      const base = {
+        id: t.id + (row.room ? "-" + row.room.id : ""),
+        paramId: row.param.id,
+        room: row.room ? row.room.id : null,
+        label: row.param.name,
+        roomLabel: row.room ? row.room.name : "Facility",
+        entered: row.entered,
+        unit: t.unit || "",
+        severity: t.severity || row.param.gap_severity || "Partial",
+        meetsTargets: targets.every((mk) => statusOf(mk) !== "non_compliant"),
+      };
+      if (row.evalResult.conflict) return out.push({ ...base, strictest: null, meetsAll: false, conflict: true });
+      const meetsAll = all.every((mk) => statusOf(mk) !== "non_compliant");
+      if (t.type === "categorical") {
+        const { category, driving } = strictestCategory(DATA, t, all);
+        out.push({ ...base, strictest: { category }, driving, meetsAll, conflict: false });
+      } else {
+        const { min, max, drivingMin, drivingMax } = strictestBound(DATA, t, all);
+        out.push({ ...base, strictest: { min, max }, drivingMin, drivingMax, meetsAll, conflict: false });
+      }
+    });
+    return out;
+  }
+
   return {
     ENGINE_VERSION,
     evaluateAll,
+    headroom,
     reportAuthorities,
     reportKeyFor,
     reportLabel,
