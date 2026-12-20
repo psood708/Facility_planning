@@ -188,3 +188,12 @@ test("isFilled: any entered part counts, false is an answer, blanks do not", () 
   for (const v of [0, false, "x", { min: 5, max: null }, { value: false, text: "" }]) assert.equal(wv.isFilled(v), true, JSON.stringify(v));
   for (const v of [null, undefined, "", { min: null, max: null }, { value: null, text: "" }]) assert.equal(wv.isFilled(v), false, JSON.stringify(v));
 });
+
+test("openRooms: the first room opens on arrival; a re-render (e.g. Save) keeps the panels the planner opened", () => {
+  const panel = (room, open) => ({ open, dataset: { room } });
+  assert.deepEqual([...wv.openRooms([], ["Z-01", "Z-29"])], ["Z-01"]);
+  assert.deepEqual([...wv.openRooms([], [])], []);
+  const before = [panel("Z-01", false), panel("Z-29", true), panel("Z-30", true)];
+  assert.deepEqual([...wv.openRooms(before, ["Z-01", "Z-29", "Z-30"])].sort(), ["Z-29", "Z-30"]);
+  assert.deepEqual([...wv.openRooms([panel("Z-01", false)], ["Z-01", "Z-07"])], [], "all folded stays folded; a newly added room starts folded");
+});

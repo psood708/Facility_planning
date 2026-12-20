@@ -74,6 +74,17 @@ function clear(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
 }
 
+// Entrance for a node that just joined the page: a fade, plus a short move
+// (from: a CSS transform) unless the user asked for reduced motion, which
+// keeps a 150ms fade only. WAAPI sets no inline style (CSP). Easing matches
+// --ease-out in styles.css.
+function animateIn(node, from, duration = 150) {
+  if (!node.animate) return null;
+  const still = !from || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  return node.animate(still ? { opacity: [0, 1] } : { opacity: [0, 1], transform: [from, "none"] },
+    { duration: still ? 150 : duration, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+}
+
 // ---------------------------------------------------------------------
 // Data loading
 // ---------------------------------------------------------------------
@@ -359,7 +370,7 @@ function renderStep2() {
     return h("fieldset", { class: "room-group", "data-group": String(gi) }, [
       h("legend", {}, [g.stage, h("span", { class: "legend-count", id: countId }, "")]),
       h("div", { class: "room-group-actions" },
-        h("button", { type: "button", class: "secondary small", onclick: selectGroup }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)])),
+        h("button", { type: "button", class: "link-button", onclick: selectGroup }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)])),
       h("ul", { class: "checkbox-list" }, rows),
     ]);
   });
@@ -419,6 +430,10 @@ function applyRoomFilter() {
 
 let intake = { phase: "idle" };
 let intakeHost = null;
+// Phase of the panel last put on screen: only a change of phase (upload →
+// reading → review → summary) animates, not Step 1 re-rendering on every pick.
+let intakeShown = "idle";
+let intakeAnim = null;
 // "<room id or facility>|<param id>" -> "From <file> p.N"; this session only, cleared on edit.
 const intakeNotes = new Map();
 const intakeNoteKey = (scope, paramId) => `${scope || "facility"}|${paramId}`;
@@ -464,6 +479,12 @@ function renderIntake() {
   }
   clear(intakeHost);
   intakeHost.appendChild(node);
+  if (intake.phase !== intakeShown) {
+    intakeShown = intake.phase;
+    if (intakeAnim) intakeAnim.cancel();
+    // A failure (not a PDF, nothing filled) appears at once, like other errors.
+    intakeAnim = intake.error || (intake.errors || []).length ? null : animateIn(node, "translateY(4px)", 200);
+  }
 }
 
 async function readIntake(file) {
@@ -671,14 +692,15 @@ function splitParamGroups(params, valueOf, setValue, scope, notesShown) {
 function renderStep3() {
   const n = 3;
   const root = document.getElementById("step-3");
+  const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
+  const open = WizardView.openRooms(root.querySelectorAll("details.room-panel"), selectedRooms.map((r) => r.id));
   clear(root);
 
   const params = relevantParams();
   const facilityParams = params.filter((p) => appliesAtNormalized(p) === "facility");
   const roomParams = params.filter((p) => appliesAtNormalized(p) === "room");
-  const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
 
-  root.appendChild(h("div", { class: "panel" }, stepHead(n, "Fill in what you know and leave the rest blank. Nothing is guessed. Optional values are recorded but not checked.")));
+  root.appendChild(stepHead(n, "Fill in what you know and leave the rest blank — nothing is guessed."));
   const notesShown = new Set();
 
   if (facilityParams.length) {
@@ -694,17 +716,17 @@ function renderStep3() {
     root.appendChild(h("div", { class: "panel" }, h("p", { class: "empty-hint" }, "No rooms selected — go back to Step 2 to choose the rooms to assess.")));
   }
 
-  // One fold-out panel per room, the first open; its summary says how many
-  // checked values are filled and updates as the planner types.
+  // One fold-out panel per room (which are open: WizardView.openRooms); its
+  // summary says how many checked values are filled and updates as the planner types.
   const checked = checkedParamIds();
-  selectedRooms.forEach((room, i) => {
+  selectedRooms.forEach((room) => {
     state.roomValues[room.id] = state.roomValues[room.id] || {};
     const values = state.roomValues[room.id];
     const titleId = "room-title-" + room.id;
     const counted = ["DIM-001"].concat(roomParams.filter((p) => p.id !== "DIM-001" && checked.has(p.id) && (!PARAM_ROOM_FILTERS[p.id] || PARAM_ROOM_FILTERS[p.id](room))).map((p) => p.id));
     const filledText = () => `${counted.filter((id) => isFilled(values[id])).length} of ${counted.length} filled`;
     const filled = h("span", { class: "room-filled" }, filledText());
-    const section = h("details", { class: "panel room-panel", open: i === 0 ? "open" : null });
+    const section = h("details", { class: "panel room-panel", "data-room": room.id, open: open.has(room.id) ? "open" : null });
     section.appendChild(h("summary", { class: "room-panel-head" }, [
       h("h3", { id: titleId }, room.name),
       h("span", { class: "room-sub" }, [`${room.process_stage} · Typical grade: ${room.typical_grade} · `, filled]),
@@ -973,6 +995,7 @@ function announce(text) {
 function showStep(n, opts = {}) {
   if (!stepErrors || stepErrors.step !== n) stepErrors = null;
   state.step = n;
+  intakeShown = intake.phase; // a step change never animates the PDF panel
   [1, 2, 3, 4].forEach((i) => {
     document.getElementById("step-" + i).hidden = i !== n;
   });
@@ -1049,10 +1072,9 @@ let SESSION = null;
 let AUTH_LINK_ERROR = false; // the email link that opened the app was invalid or expired
 let currentView = null;
 
-// Smooth scrolling unless the user asked for reduced motion.
+// Instant: a new step (or the unsaved-changes prompt) is simply there.
 function scrollToTop() {
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+  window.scrollTo(0, 0);
 }
 
 const VIEWS = ["view-signin", "view-projects", "view-message", "view-wizard"];
@@ -1148,7 +1170,6 @@ function renderAccountBar() {
 }
 
 const SIGNIN_MESSAGES = {
-  ok: "Check your inbox — a sign-in link is on its way. It works once and expires after 1 hour.",
   invalid_email: "Enter a valid email address.",
   rate_limited: "Too many requests. Wait a minute, then try again.",
   network: "Couldn't reach the server. Check your connection and try again.",
@@ -1188,8 +1209,9 @@ function renderSignIn() {
     panel.appendChild(h("div", { class: "notice notice-error", role: "alert" }, "That sign-in link has expired or was already used. Request a new one below."));
   }
   // One status region for every outcome (role="status": announced politely,
-  // and kept in place so repeated messages are read again).
-  const status = h("div", { class: "notice", id: "signin-status", role: "status", hidden: "hidden" });
+  // and kept in place so repeated messages are read again). After a send it
+  // replaces the form and takes focus.
+  const status = h("div", { class: "notice", id: "signin-status", role: "status", tabindex: "-1", hidden: "hidden" });
   const input = h("input", {
     type: "email", id: "signin-email", name: "email", autocomplete: "email", inputmode: "email",
     required: "required", maxlength: "254", spellcheck: "false", "aria-describedby": "signin-email-hint",
@@ -1229,12 +1251,19 @@ function renderSignIn() {
         button.disabled = false;
         button.removeAttribute("aria-busy");
         clear(button);
-        button.appendChild(document.createTextNode(r.ok ? "Send another link" : "Email me a sign-in link"));
-        setNotice(status, SIGNIN_MESSAGES[r.ok ? "ok" : r.reason] || SIGNIN_MESSAGES.network, !r.ok);
+        button.appendChild(document.createTextNode("Email me a sign-in link"));
         // A bad address: mark the field and put the cursor back in it.
         const bad = !r.ok && r.reason === "invalid_email";
         if (bad) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
         input.setAttribute("aria-describedby", bad ? "signin-email-hint signin-status" : "signin-email-hint");
+        if (r.ok) {
+          setNotice(status, `Check your inbox — sent to ${Auth.normalizeEmail(input.value)}. The link works once and expires after 1 hour.`, false);
+          form.hidden = true;
+          again.hidden = false;
+          status.focus();
+          return;
+        }
+        setNotice(status, SIGNIN_MESSAGES[r.reason] || SIGNIN_MESSAGES.network, true);
         if (bad) input.focus();
       },
     },
@@ -1248,10 +1277,17 @@ function renderSignIn() {
       button,
     ]
   );
+  const again = h("button", { type: "button", class: "link-button", hidden: "hidden", onclick: () => {
+    form.hidden = false;
+    again.hidden = true;
+    status.hidden = true;
+    input.focus();
+  } }, "Use a different email");
   panel.firstChild.setAttribute("id", "signin-title");
   panel.appendChild(form);
   panel.appendChild(status);
-  panel.appendChild(h("p", { class: "signin-footnote" }, "Results are advisory and are not a regulatory sign-off. Projects not edited for 6 months are deleted, with a 30-day warning first."));
+  panel.appendChild(again);
+  panel.appendChild(h("p", { class: "signin-footnote" }, "Projects not edited for 6 months are deleted, with a 30-day warning first."));
   root.appendChild(panel);
   input.focus && input.focus();
 }
@@ -1335,14 +1371,16 @@ async function renderProjects(announcement) {
   // Loading text is a status message so screen readers hear it finish.
   const body = h("div", { class: "projects-body", "aria-busy": "true" }, h("p", { class: "loading-state", role: "status" }, "Loading your projects…"));
   const summary = h("p", { class: "field-hint projects-summary" });
+  // Said only when a row is flagged or warned; the sign-in page says it up front.
+  const retention = h("p", { class: "field-hint", hidden: "hidden" }, "A project is deleted 6 months after its last edit, with a 30-day warning first. Opening a project doesn't count as an edit.");
   root.appendChild(
     h("div", { class: "panel" }, [
       h("div", { class: "projects-head" }, [
         h("h2", {}, "Your projects"),
         h("button", { type: "button", onclick: () => go("#/projects/new") }, "New project"),
       ]),
-      h("p", { class: "field-hint" }, "A project is deleted 6 months after its last edit, with a 30-day warning first. Opening a project doesn't count as an edit."),
       summary,
+      retention,
       body,
     ])
   );
@@ -1355,6 +1393,7 @@ async function renderProjects(announcement) {
     body.removeAttribute("aria-busy");
     const text = ProjectsView.listSummary(items);
     if (text) summary.appendChild(document.createTextNode(text));
+    retention.hidden = !items.some((p) => p.retention && p.retention.state !== "ok");
     body.appendChild(
       ProjectsView.projectList(h, items, {
         onKeep: (p) => STORE.keep(p.id).then(() => token === renderToken && renderProjects(`Kept “${p.name}” — the 6-month clock has restarted`), showListError),
@@ -1378,6 +1417,7 @@ function startNewProject() {
   categoryMemory = {}; viewingAuthority = null; resetIntake();
   ProjectState.resetState(state);
   roomFilter = "";
+  clear(document.getElementById("step-3")); // room panels start folded as on arrival
   stepErrors = null;
   setCurrent({ id: null, name: "", notes: "", results: null, retention: null });
   showView("view-wizard");
@@ -1399,6 +1439,7 @@ async function openProject(id) {
   categoryMemory = {}; viewingAuthority = null; resetIntake();
   ProjectState.resetState(state, p.inputs);
   roomFilter = "";
+  clear(document.getElementById("step-3"));
   stepErrors = null;
   setCurrent({ id: p.id, name: p.name, notes: p.notes, results: p.results, retention: p.retention });
   showView("view-wizard");
@@ -1412,8 +1453,6 @@ function renderProjectBar() {
   if (!CURRENT) { bar.hidden = true; return; }
   bar.hidden = false;
   const status = h("span", { class: "save-status", role: "status" }, saveMessage || "");
-  if (saveMessage) announce(saveMessage); // the persistent live region is read reliably; a new one may not be
-  saveMessage = null;
   const save = h("button", { type: "button", id: "btn-save", onclick: () => saveCurrent(save, status) }, CURRENT.id ? "Save changes" : "Save project");
   bar.appendChild(
     h("div", { class: "panel project-bar" }, [
@@ -1444,6 +1483,11 @@ function renderProjectBar() {
       CURRENT.reevaluated ? null : ProjectsView.resultsNotice(h, CURRENT.results, { onReevaluate: reevaluate }),
     ])
   );
+  if (saveMessage) {
+    announce(saveMessage); // the persistent live region is read reliably; a new one may not be
+    animateIn(status);
+  }
+  saveMessage = null;
 }
 
 // Re-rendering the bar replaces its buttons; keep keyboard focus in the bar.

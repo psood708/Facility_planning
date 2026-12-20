@@ -42,19 +42,19 @@
   --radius: 10px;
   --radius-sm: 6px;
 
-  /* type scale: 12 / 14 / 16 / 20 / 26 */
-  --text-xs: 0.75rem;
+  /* type scale: 13 / 14 / 16 / 20 / 26 (13px: regulatory limits in .field-note are the smallest text) */
+  --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
   --text-lg: 1.25rem;
   --text-xl: 1.625rem;
   --weight-regular: 400;
   --weight-semibold: 600;
-  --weight-bold: 700;
+  --weight-bold: 600;        /* two weights in practice: 400 and 600 */
   --leading: 1.5;
   --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  /* spacing: 4 / 8 / 12 / 16 / 24 / 32 / 48 */
+  /* spacing: 4 / 8 / 12 / 16 / 24 / 32 / 48 (rhythm: 8 within, 24 between, 48 apart) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -68,6 +68,9 @@
   --gutter: 16px;
   --control-h: 40px;         /* inputs and standard buttons */
   --nav-h: 72px;             /* sticky wizard footer, used for scroll padding */
+
+  /* motion: entrances and press feedback */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   font-family: var(--font);
   color-scheme: light;
@@ -86,7 +89,7 @@ html { scroll-padding-bottom: calc(var(--nav-h) + var(--space-4)); scroll-paddin
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--panel);
   color: var(--ink);
   font-size: var(--text-md);
   line-height: var(--leading);
@@ -129,7 +132,7 @@ a:hover { text-decoration-thickness: 2px; }
 }
 /* Programmatic focus targets (step headings, main) are not controls; they get
  * focus only so screen readers start reading there. */
-main:focus, h2[tabindex="-1"]:focus { outline: none; }
+main:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1"]:focus { outline: none; }
 
 /* ================================================================ layout */
 #app { min-height: 100vh; display: flex; flex-direction: column; }
@@ -195,8 +198,8 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 
 /* ---------------------------------------------------------------- stepper */
 /* Completed / current / upcoming are told apart by the marker glyph (✓ vs
- * number), weight, the current step's underline and hidden text — not by
- * colour alone (WCAG 1.4.1). */
+ * number), the current step's underline and filled marker, and hidden text —
+ * not by colour alone (WCAG 1.4.1). Teal marks only the current step. */
 .stepper { margin-bottom: var(--space-5); }
 .stepper-list {
   list-style: none;
@@ -232,8 +235,7 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 }
 .stepper-text { min-width: 0; overflow-wrap: anywhere; }
 .stepper-label { font-weight: var(--weight-semibold); }
-.stepper-item.is-done { color: var(--ink); border-bottom-color: var(--accent); }
-.stepper-item.is-done .stepper-marker { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
+.stepper-item.is-done { color: var(--ink); }
 .stepper-item.is-current { color: var(--ink); border-bottom-color: var(--accent-dark); }
 .stepper-item.is-current .stepper-label { font-weight: var(--weight-bold); }
 .stepper-item.is-current .stepper-marker { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
@@ -256,7 +258,7 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
   bottom: 0;
   z-index: 5;
   background: var(--panel);
-  border-top: 1px solid var(--border-strong);
+  border-top: 1px solid var(--border);
 }
 .wizard-nav-inner {
   display: flex;
@@ -274,23 +276,17 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 
 .app-footer {
   border-top: 1px solid var(--border);
-  background: var(--bg);
   padding: var(--space-4) 0 var(--space-5);
 }
 .footer-note { font-size: var(--text-xs); color: var(--ink-soft); }
 .footer-note p { margin: 0; }
 
 /* ================================================================ surfaces */
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--space-5);
-  margin-bottom: var(--space-4);
-}
-@media (max-width: 560px) {
-  .panel { padding: var(--space-4); }
-}
+/* One white surface: sections are separated by a hairline and space. Boxes
+ * are only for things you pick (choice cards, the PDF panel) and things that
+ * interrupt (errors, banners). */
+.panel { margin-bottom: var(--space-5); }
+.panel + .panel { border-top: 1px solid var(--border); padding-top: var(--space-5); }
 .panel > h2:first-child, .panel > .step-head:first-child { margin-top: 0; }
 .panel h3 { margin: var(--space-5) 0 var(--space-2); }
 .panel > h3:first-child { margin-top: 0; }
@@ -301,7 +297,7 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 .step-head h2 { font-size: var(--text-xl); margin: 0 0 var(--space-2); }
 .step-intro { color: var(--ink-soft); max-width: 68ch; margin: 0; }
 
-.section { margin-top: var(--space-6); }
+.section { margin-top: var(--space-5); }
 .section:first-child { margin-top: 0; }
 .section + .section { padding-top: var(--space-5); border-top: 1px solid var(--border); }
 
@@ -315,7 +311,7 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 /* Default <button> is the primary action. Variants: .secondary, .danger,
  * .small, .link-button. Targets: ≥ 24×24 everywhere (WCAG 2.5.8), 40px tall by
  * default and 44px for primary actions on touch-width screens. */
-button {
+button, .file-button {
   font-family: inherit;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
@@ -330,7 +326,7 @@ button {
   touch-action: manipulation;
 }
 button:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
-button:active { transform: translateY(1px); }
+button:active, .file-button:active { transform: translateY(1px); }
 /* Disabled: still readable (no opacity fade), clearly inert. */
 button:disabled, button:disabled:hover, button.secondary:disabled, button.secondary:disabled:hover {
   background: var(--neutral-bg);
@@ -340,8 +336,11 @@ button:disabled, button:disabled:hover, button.secondary:disabled, button.second
   transform: none;
 }
 
-button.secondary { background: var(--panel); color: var(--accent-dark); border-color: var(--border-strong); }
-button.secondary:hover { background: var(--accent-soft); border-color: var(--accent-dark); }
+button.secondary, .file-button { background: var(--panel); color: var(--accent-dark); border-color: var(--border-strong); }
+button.secondary:hover, .file-button:hover { background: var(--accent-soft); border-color: var(--accent-dark); }
+/* A <label> for a visually hidden file input, styled as a secondary button. */
+.file-button { display: inline-flex; align-items: center; }
+.file-button:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 button.danger { background: var(--critical); border-color: var(--critical); color: #fff; }
 button.danger:hover { background: var(--critical-ink); border-color: var(--critical-ink); }
 button.small { min-height: 32px; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
@@ -362,7 +361,7 @@ button.link-button {
 button.link-button:hover { background: none; text-decoration-thickness: 2px; }
 
 @media (max-width: 640px) {
-  button { min-height: 44px; }
+  button, .file-button { min-height: 44px; }
   button.small { min-height: 36px; }
   button.link-button { min-height: 24px; }
 }
@@ -414,8 +413,8 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   align-items: start;
   margin-bottom: var(--space-4);
 }
-.field-group + .field-group { margin-top: var(--space-5); }
-.field-group-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--ink); margin: 0 0 var(--space-3); }
+.field-group + .field-group { margin-top: var(--space-6); }
+.field-group-title { font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--ink); margin: 0 0 var(--space-3); }
 
 /* Units sit next to the value they qualify. */
 .input-unit { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0; }
@@ -493,7 +492,6 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   min-height: 44px;
 }
 .choice-card input { margin-top: 2px; }
-.choice-card:hover { border-color: var(--accent); background: var(--accent-soft); }
 .choice-card .choice-title { display: block; font-weight: var(--weight-bold); font-size: var(--text-md); color: var(--ink); }
 .choice-card .choice-desc { display: block; color: var(--ink-soft); font-size: var(--text-sm); margin-top: 2px; }
 /* Selected: 2px accent border + tint + the radio's own dot (three cues). */
@@ -519,18 +517,23 @@ legend { padding: 0; font-weight: var(--weight-bold); font-size: var(--text-md);
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   min-height: 44px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--panel);
   font-size: var(--text-sm);
   font-weight: var(--weight-regular);
   cursor: pointer;
 }
-.check-row:hover { border-color: var(--accent); }
 .check-row input { margin-top: 1px; }
 .check-row .row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .check-row .row-label { font-weight: var(--weight-semibold); color: var(--ink); overflow-wrap: anywhere; }
 .check-row .row-meta { display: block; }
+/* Hover tint only for a real pointer: a tap leaves :hover stuck on touch
+ * screens, which made an unselected card look selected. */
+@media (hover: hover) and (pointer: fine) {
+  .choice-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .check-row:hover { border-color: var(--accent); }
+}
 @supports selector(:has(*)) {
   .check-row:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
   .check-row:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -606,8 +609,8 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
 
 /* ================================================================ notices */
 .notice { padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-sm); background: var(--neutral-bg); color: var(--ink); border-left: 4px solid var(--border-strong); margin: var(--space-3) 0; }
-.notice-ok { background: var(--aligned-bg); color: var(--ink); border-left-color: var(--aligned); }
-.notice-ok::before { content: "✓ "; color: var(--aligned); font-weight: var(--weight-bold); }
+/* Success is neutral: green is reserved for compliance states. */
+.notice-ok::before { content: "✓ "; font-weight: var(--weight-bold); }
 .notice-error { background: var(--critical-bg); color: var(--ink); border-left-color: var(--critical); }
 .notice-error::before { content: "✗ "; color: var(--critical-ink); font-weight: var(--weight-bold); }
 .notice .notice-actions { margin-top: var(--space-2); }
@@ -616,8 +619,6 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
 .signin-panel { margin-top: var(--space-6); }
 .signin-panel h2 { font-size: var(--text-xl); }
 .signin-form { display: flex; flex-direction: column; gap: var(--space-4); margin: var(--space-4) 0 0; }
-.signin-form button { align-self: flex-start; }
-@media (max-width: 640px) { .signin-form button { align-self: stretch; } }
 .signin-footnote { font-size: var(--text-xs); color: var(--ink-soft); margin: var(--space-4) 0 0; }
 
 /* ================================================================ projects */
@@ -637,15 +638,16 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
   background: var(--panel);
 }
 .project-row:hover { background: var(--bg); }
-/* Flagged/warning rows: coloured edge + tint + a text badge/hint. */
-.project-row.row-flagged { border-left-color: var(--critical); background: var(--critical-bg); }
+/* Flagged/warning rows: coloured edge + a text badge/hint. */
+.project-row.row-flagged { border-left-color: var(--critical); }
 .project-row.row-warning { border-left-color: var(--significant); }
 .row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 280px; }
-.project-name { font-weight: var(--weight-bold); font-size: var(--text-md); color: var(--accent-dark); overflow-wrap: anywhere; padding: 2px 0; }
+.project-name { font-weight: var(--weight-semibold); font-size: var(--text-md); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; padding: 2px 0; }
+.project-name:hover { text-decoration: underline; }
 .row-meta { font-variant-numeric: tabular-nums; }
 .row-hint { font-size: var(--text-sm); color: var(--significant-ink); font-weight: var(--weight-semibold); }
 .row-hint::before { content: "! "; font-weight: var(--weight-bold); }
-.badge-danger { align-self: flex-start; background: var(--critical); color: #fff; font-weight: var(--weight-bold); margin: 2px 0 0; font-variant-numeric: tabular-nums; white-space: normal; }
+.badge-danger { align-self: flex-start; background: var(--critical-bg); color: var(--critical-ink); margin: 2px 0 0; font-variant-numeric: tabular-nums; white-space: normal; }
 .row-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .confirm-delete { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .confirm-text { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--critical-ink); }
@@ -660,7 +662,7 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
 .loading-state { color: var(--ink-soft); padding: var(--space-5) 0; margin: 0; }
 
 /* ================================================================ project bar */
-.project-bar { margin-bottom: var(--space-4); padding: var(--space-4) var(--space-5); }
+.project-bar { padding-bottom: var(--space-5); border-bottom: 1px solid var(--border); }
 .project-bar-row { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; }
 .project-bar-row .back-link { align-self: center; }
 .project-name-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 260px; min-width: 0; }
@@ -723,12 +725,19 @@ table.results-table td { font-variant-numeric: tabular-nums; }
 .snapshot-summary h2 { margin-bottom: var(--space-3); }
 
 /* ================================================================ motion */
-@media (prefers-reduced-motion: no-preference) {
-  button, .choice-card, .check-row, input, select, textarea { transition: background-color .12s, border-color .12s; }
-  html { scroll-behavior: auto; }
-}
+/* Colours fade and presses ease back. Step changes, errors, focus rings, the
+ * wizard bar, banners and <details> panels never move. The PDF panel's phase
+ * change and the save message enter via WAAPI (animateIn() in app.js). */
+button, .file-button { transition: background-color .12s, border-color .12s, transform 100ms var(--ease-out); }
+.choice-card, .check-row, input, select, textarea { transition: background-color .12s, border-color .12s; }
+.intake-panel { transition: border-color 150ms ease, background-color 150ms ease; }
+/* The delete confirmation slides in beside its row; Cancel hides it at once. */
+.confirm-delete { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+@starting-style { .confirm-delete { opacity: 0; transform: translateX(-4px); } }
+/* Reduced motion: short colour and opacity fades stay; transform is dropped
+ * from every transition, so nothing moves. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { transition-property: background-color, border-color, color, opacity !important; animation: none !important; }
 }
 
 /* ================================================================ forced colours (Windows High Contrast) */
@@ -752,7 +761,7 @@ table.results-table td { font-variant-numeric: tabular-nums; }
   :root { --bg: #fff; }
   body { background: #fff; font-size: 11pt; }
   .app-header, .account-bar, .stepper, .wizard-nav, .skip-link, button, .project-notes summary, .rooms-toolbar input, .error-summary { display: none !important; }
-  .panel { border: 0; padding: 0; margin-bottom: 16pt; }
+  .panel { margin-bottom: 16pt; }
   .section, .panel, tr { break-inside: avoid; }
   a { color: inherit; text-decoration: none; }
   .table-scroll { overflow: visible; }
@@ -761,20 +770,26 @@ table.results-table td { font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- PDF intake (fill from a document) */
 .intake-host { margin: 0 0 var(--space-5); }
-.intake-panel { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: var(--space-4); background: var(--neutral-bg); }
+.intake-panel { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+/* A file dragged over the upload panel: dashed accent edge, only while dragging. */
+.intake-panel.is-dragover { border-style: dashed; border-color: var(--accent); background: var(--accent-soft); }
 .intake-panel h3 { margin: 0 0 var(--space-2); }
-.intake-panel h3:focus { outline: 3px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
 .intake-lede, .intake-meta, .intake-progress-text { color: var(--ink-soft); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
 .intake-progress { width: 100%; max-width: 420px; height: 12px; display: block; margin: 0 0 var(--space-2); }
-.intake-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.intake-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0; }
+.intake-actions > .intake-meta { margin: 0; }
 .intake-group { margin: var(--space-4) 0 0; }
 .intake-group h4 { margin: 0 0 var(--space-2); }
 .intake-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .intake-row { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .intake-check { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.intake-check label { font-weight: var(--weight-bold); }
-.intake-conf { font-size: var(--text-sm); color: var(--ink-soft); white-space: nowrap; }
-.intake-conf.conf-high { color: var(--aligned); }
+.intake-check label { font-weight: var(--weight-regular); }
+.intake-value { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+/* Ledger: from 720px the value has its own column. */
+@media (min-width: 720px) {
+  .intake-check label { flex: 1; display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--space-3); }
+}
+.intake-conf { font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--ink-soft); white-space: nowrap; }
 .intake-source { margin: 2px 0 0 28px; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
 .intake-row .intake-meta { margin: 2px 0 0 28px; }
 .intake-replaces .intake-meta { color: var(--ink); }

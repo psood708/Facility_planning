@@ -31,22 +31,43 @@
     if (typeof node.setAttribute === "function") node.setAttribute(k, v);
     else node.attrs[k] = v;
   };
-  const CONF = { high: ["●●●", "High confidence"], medium: ["●●○", "Medium confidence"], low: ["●○○", "Low confidence"] };
+  // A tick means high confidence, so only medium and low are labelled.
+  const CONF = { medium: ["●●○", "Medium confidence"], low: ["●○○", "Low confidence"] };
   const FIELD = { category: "Dosage form category", form: "Specific form", devStage: "Development stage", market: "Target market", held: "Standard met today", room: "Add this room" };
 
+  // The file input is visually hidden inside a label styled as a button (its
+  // focus ring comes from :has() in styles.css). The panel also takes a
+  // dropped file; dragenter/dragleave fire for every child crossed, so they
+  // are counted and the highlight goes only when the pointer leaves the panel.
   function uploadPanel(h, { onFile, error }) {
     const head = nextId("head");
     const input = nextId("file");
-    return h("section", { class: "intake-panel", "aria-labelledby": head }, [
-      h("h3", { id: head }, "Fill from a document (optional)"),
-      h("p", { class: "intake-lede" }, "Pick a PDF that describes the facility — a Site Master File, room data sheet, specification, scan or layout drawing. It is read on this computer and never uploaded. You review every value before anything is filled."),
-      h("div", { class: "field-block" }, [
-        h("label", { for: input }, "Choose a PDF"),
-        h("input", {
-          type: "file", id: input, accept: "application/pdf,.pdf", "aria-describedby": input + "-hint",
-          onchange: (e) => { const f = e && e.target && e.target.files && e.target.files[0]; if (f) onFile(f); },
-        }),
-        h("span", { class: "field-hint", id: input + "-hint" }, "Up to 25 MB. Scanned pages take longer: their text is read with OCR (up to 40 scanned pages)."),
+    let depth = 0;
+    const mark = (e, on) => { const el = e && e.currentTarget; if (el && el.classList) el.classList.toggle("is-dragover", on); };
+    return h("section", {
+      class: "intake-panel", "aria-labelledby": head,
+      ondragenter: (e) => { e.preventDefault(); if (depth++ === 0) mark(e, true); },
+      ondragover: (e) => e.preventDefault(),
+      ondragleave: (e) => { if (--depth === 0) mark(e, false); },
+      ondrop: (e) => {
+        e.preventDefault();
+        depth = 0;
+        mark(e, false);
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) onFile(f);
+      },
+    }, [
+      h("h3", { id: head }, "Start from your Site Master File (optional)"),
+      h("p", { class: "intake-lede" }, "Or any facility PDF. It's read on this computer, never uploaded, and you review every value before anything is filled."),
+      h("div", { class: "intake-actions" }, [
+        h("label", { class: "file-button", for: input }, [
+          "Choose a PDF",
+          h("input", {
+            type: "file", id: input, class: "visually-hidden", accept: "application/pdf,.pdf", "aria-describedby": input + "-hint",
+            onchange: (e) => { const f = e && e.target && e.target.files && e.target.files[0]; if (f) onFile(f); },
+          }),
+        ]),
+        h("span", { class: "intake-meta", id: input + "-hint" }, "or drop it here. Up to 25 MB; scanned pages take longer (read with OCR, up to 40)."),
       ]),
       error ? h("p", { class: "field-error intake-error", role: "alert" }, error) : null,
     ]);
@@ -91,8 +112,19 @@
   // Under a Site Master File heading a room's values aren't grouped by room, so the room is named.
   const fieldName = (t, labels, withRoom) => (t.kind === "param" ? labels.param(t.paramId) + (withRoom && t.roomId ? ` (${labels.room(t.roomId)})` : "") : FIELD[t.kind] || t.kind);
   const sectionOf = (i) => (i.sources && i.sources[0] && i.sources[0].section) || null;
-  const conf = (h, level) => h("span", { class: "intake-conf conf-" + level }, [h("span", { "aria-hidden": "true" }, CONF[level][0] + " "), CONF[level][1]]);
-  const sourceLine = (h, sources, idBase) => (sources || []).slice(0, 2).map((s, k) => h("p", { class: "intake-source", id: idBase ? `${idBase}-src${k}` : null }, `p.${s.page}: ${s.text}`));
+  const conf = (h, level) => (CONF[level] ? h("span", { class: "intake-conf" }, [h("span", { "aria-hidden": "true" }, CONF[level][0] + " "), CONF[level][1]]) : null);
+  // One provenance line: "p.1 · table column “Temp (°C)” · <the document's own
+  // line>". With idBase its two parts get ids (-meta, -src) to describe a checkbox.
+  const provenance = (h, source, how, idBase) => {
+    const head = [source ? `p.${source.page}` : null, how].filter(Boolean).join(" · ");
+    if (!head) return null;
+    const text = source && source.text;
+    return h("p", { class: "intake-source" }, [
+      h("span", { id: idBase ? idBase + "-meta" : null }, head),
+      text ? " · " : null,
+      text ? h("span", { id: idBase ? idBase + "-src" : null }, text) : null,
+    ]);
+  };
 
   function review(h, { items, fileName, labels, onApply, onDiscard }) {
     const head = nextId("head");
@@ -136,7 +168,7 @@
           return h("div", { class: "intake-option" }, [
             h("input", { type: "radio", id, name, value: String(k), onchange: (e) => { if (!e || !e.target || e.target.checked) { chosen.set(i.key, k); refresh(); } } }),
             h("label", { for: id }, [`${o.display} `, conf(h, o.confidence)]),
-            ...sourceLine(h, o.sources),
+            provenance(h, o.sources && o.sources[0], null, null),
           ]);
         });
         const skip = nextId("opt");
@@ -151,18 +183,22 @@
         ]);
       }
       const id = nextId("item");
-      const meta = [i.reason, i.converted ? `Converted ${i.converted}` : null, i.replaces ? `Replaces ${i.replaces}` : null].filter(Boolean).join(" · ");
-      const sources = sourceLine(h, i.sources, id);
-      const described = [meta ? id + "-meta" : null, ...sources.map((s) => s.attrs ? s.attrs.id : s.id)].filter(Boolean).join(" ");
+      const source = i.sources && i.sources[0];
+      const prov = provenance(h, source, [i.reason, i.converted ? `converted ${i.converted}` : null].filter(Boolean).join(" · "), id);
+      const described = [prov ? id + "-meta" : null, prov && source && source.text ? id + "-src" : null, i.replaces ? id + "-replaces" : null].filter(Boolean).join(" ");
       const box = h("input", {
         type: "checkbox", id, checked: i.checked ? "checked" : null, "aria-describedby": described || null,
         onchange: (e) => { ticked.set(i.key, !!(e && e.target && e.target.checked)); refresh(); },
       });
       boxes.set(i.key, box);
+      // From 720px the value sits in its own column (styles.css).
       return h("li", { class: "intake-row" + (i.replaces ? " intake-replaces" : "") }, [
-        h("div", { class: "intake-check" }, [box, h("label", { for: id }, [`${fieldName(i.target, labels, bySection)}: ${i.display} `, conf(h, i.confidence)])]),
-        meta ? h("p", { class: "intake-meta", id: id + "-meta" }, meta) : null,
-        ...sources,
+        h("div", { class: "intake-check" }, [box, h("label", { for: id }, [
+          h("span", { class: "intake-field" }, `${fieldName(i.target, labels, bySection)}: `),
+          h("span", { class: "intake-value" }, [`${i.display} `, conf(h, i.confidence)]),
+        ])]),
+        prov,
+        i.replaces ? h("p", { class: "intake-meta", id: id + "-replaces" }, `Replaces ${i.replaces}`) : null,
       ]);
     };
 
@@ -194,7 +230,7 @@
 
     return h("section", { class: "intake-panel intake-review", "aria-labelledby": head }, [
       h("h3", { id: head, tabindex: "-1" }, "Review what was found"),
-      h("p", { class: "intake-lede" }, `${plural(offered.length, "value")} found in ${fileName}. Only high-confidence values are ticked. Untick anything wrong — you can also change values in Steps 1–3 afterwards.`),
+      h("p", { class: "intake-lede" }, `${plural(offered.length, "value")} found in ${fileName}. Ticked = high confidence; untick anything wrong. You can change values in Steps 1–3 afterwards.`),
       same.length ? h("p", { class: "intake-meta" }, `${plural(same.length, "value")} already ${same.length === 1 ? "matches" : "match"} the project and ${same.length === 1 ? "is" : "are"} not shown.`) : null,
       notes.length ? h("ul", { class: "intake-notes" }, notes.map((n) => h("li", {}, n.display))) : null,
       h("div", { class: "intake-actions" }, [

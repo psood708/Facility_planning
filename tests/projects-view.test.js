@@ -136,6 +136,7 @@ test("projectRow: Keep and Delete buttons name the project for screen readers", 
   const hidden = (b) => find(b, byClass("visually-hidden"));
   assert.match(text(hidden(keep)), /Plant 1/);
   assert.match(text(hidden(del)), /Plant 1/);
+  assert.equal(del.attrs.class, "link-button", "Keep is the row's only filled button");
 });
 
 test("projectRow: the confirm step says what will happen, as a labelled group", () => {
