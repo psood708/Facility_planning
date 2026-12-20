@@ -47,16 +47,23 @@
       who_gmp: "WHO GMP (international)", china_nmpa: "China (NMPA)", japan_pmda: "Japan (PMDA)", uk_mhra: "United Kingdom (MHRA)",
       tga_australia: "Australia (TGA)", sahpra: "South Africa (SAHPRA)", sfda: "Saudi Arabia (SFDA)",
     }),
+    tier: Object.freeze({ structural: "Structural", plant: "Plant", operational: "Operational" }),
   });
   // Notes the fix list carries, on screen and in the export.
   const NOTES = Object.freeze({
     order: "Most severe first; within a severity, the change that satisfies the most authorities comes first.",
     draft: "Labels marked draft and sources not yet cited await expert confirmation.",
     advisory: "Where an authority gives no number, the value is compared with the international/industry standard. This advisory group does not affect any authority's verdict.",
+    path: "Changes this market needs beyond what you already meet.",
+    pathNone: "Nothing beyond what you already meet among the values checked.",
+    critical: "Its own gaps first, then the critical and significant requirements where it sets the strictest figure.",
+    expand: "Not required by your markets today. Building to these now keeps every authority open.",
+    tiers: "Tiers are proposed and await expert confirmation.",
   });
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const severityWord = (sev) => VOCAB.severity[own(VOCAB.severity, sev) ? sev : "Partial"];
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const placeOf = (mk) => (own(VOCAB.place, mk) ? VOCAB.place[mk] : String(mk));
 
   const label = (labels, kind) => (id) => {
     const fn = labels && labels[kind];
@@ -305,6 +312,48 @@
     return `${plural(hd.changes, "change")} (${plural(hd.authorityGaps, "authority-gap")})` + (hd.critical ? `, ${hd.critical} critical` : "") + ".";
   }
 
+  // The verdict list in two groups, on screen and in the export.
+  function verdictGroups(model) {
+    const v = (model && model.verdicts) || [];
+    const mine = v.filter((x) => x.target);
+    const rest = v.filter((x) => !x.target);
+    return (mine.length ? [{ title: "Your markets", verdicts: mine }, { title: "Also checked", verdicts: rest }] : [{ title: null, verdicts: rest }])
+      .filter((g) => g.verdicts.length);
+  }
+
+  // The verdict's cross-compliance line; null when no authority checked anything.
+  function crossText(model) {
+    const c = crossCompliance(model);
+    if (!c.checked) return null;
+    if (c.allMet) return "This design meets every authority on every checked value.";
+    const n = (model && model.authorityCount) || 0;
+    return `One design meets ${n === 1 ? "the covered authority" : `all ${n} authorities`} on ${c.metByAll} of ${plural(c.checked, "checked value")}.`;
+  }
+
+  // "From India (Schedule M) to China (NMPA): 2 changes" (heldKeys: report keys).
+  function pathTitle(heldKeys, path) {
+    const names = (heldKeys || []).map(placeOf);
+    const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+    return `From ${from} to ${path.place}: ${plural(path.fixes.length, "change")}`;
+  }
+
+  // "China (NMPA) — 3 critical factors (1 not met)".
+  const factorSummary = (a) => `${a.place} — ${plural(a.items.length, "critical factor")} (${a.items.filter((i) => i.failing).length} not met)`;
+
+  // "Design Temperature in 'Aseptic Filling' for 18–22 °C — set by …": the
+  // value that keeps every authority open, and who sets it.
+  function provisionText(p) {
+    const b = p.strictest || {};
+    const n = (v) => String(Math.round(v * 100) / 100);
+    const u = p.unit ? " " + p.unit : "";
+    const aim = b.category !== undefined ? b.category
+      : b.min !== null && b.min === b.max ? `${n(b.min)}${u}`
+      : b.min !== null && b.max !== null ? `${n(b.min)}–${n(b.max)}${u}`
+      : b.min !== null ? `at least ${n(b.min)}${u}` : `at most ${n(b.max)}${u}`;
+    const by = [...new Set(drivers(p))].map(placeOf).join(", ");
+    return `Design ${p.label}${p.room ? ` in '${p.roomLabel}'` : ""} for ${aim} — set by ${by}`;
+  }
+
   const isBlank = (v) => v === null || v === undefined || v === "";
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -456,6 +505,6 @@
 
   return {
     STATUSES, GAP_SEVERITIES, VERDICT_KEY, VOCAB, NOTES, RETROFIT_TIERS, severityWord, build, numericGaps, forAuthority, labelText, completenessText, fixSummary,
-    crossCompliance, criticalFactors, upgradePath, expansionProvisions,
+    crossCompliance, criticalFactors, upgradePath, expansionProvisions, verdictGroups, crossText, pathTitle, factorSummary, provisionText,
   };
 });

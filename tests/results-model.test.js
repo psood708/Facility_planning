@@ -583,3 +583,18 @@ test("RETROFIT_TIERS: frozen, every id a dataset parameter, each in one tier", (
   assert.equal(new Set(all).size, all.length);
   for (const id of all) assert.ok(DATA.paramById[id], id);
 });
+
+test("shared words for the analysis sections: cross-compliance, path title, factor summary, provision sentence", () => {
+  assert.equal(model.crossText(smfModel()), "One design meets all 6 authorities on 1 of 5 checked values.");
+  assert.equal(model.crossText(smfModel(smf({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-002": { min: 19, max: 21 } } } }))), "This design meets every authority on every checked value.");
+  assert.equal(model.crossText(smfModel(smf({ facilityValues: {}, roomValues: {} }))), null, "nothing checked: no line");
+  const up = model.upgradePath(smfModel(), ["us_fda", "schedule_m"]);
+  assert.equal(model.pathTitle(["us_fda", "schedule_m"], up[0]), "From United States (FDA) and India (Schedule M) to European Union (EU-GMP / PIC/S): 1 change");
+  assert.equal(model.factorSummary({ place: "China (NMPA)", items: [{ failing: true }, { failing: false }] }), "China (NMPA) — 2 critical factors (1 not met)");
+  const p = (strictest, extra = {}) => model.provisionText({ label: "Pressure", room: "Z-29", roomLabel: "Filling", unit: "Pa", strictest, drivingMin: ["eu_gmp"], drivingMax: ["eu_gmp", "china_nmpa"], ...extra });
+  assert.equal(p({ min: 10, max: 15 }), "Design Pressure in 'Filling' for 10–15 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)");
+  assert.equal(p({ min: 20, max: 20 }), "Design Pressure in 'Filling' for 20 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)", "one figure, not 20–20");
+  assert.equal(p({ min: null, max: 5 }, { room: null }), "Design Pressure for at most 5 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)");
+  assert.deepEqual(model.verdictGroups(smfModel()).map((g) => [g.title, g.verdicts.length]), [["Your markets", 3], ["Also checked", 3]]);
+  assert.deepEqual(model.verdictGroups(model.build(compactOf(demo()), LABELS)).map((g) => g.title), [null], "no targets marked: one plain list");
+});

@@ -118,7 +118,10 @@ test("the export includes facility details and one line per covered authority", 
   assert.match(html, /Primary authority[\s\S]*India — Schedule M/);
   const rows = html.match(/<tr class="authority-row"/g) || [];
   assert.equal(rows.length, 6);
-  assert.match(html, /EU-GMP \/ PIC\/S[\s\S]*?Your target/);
+  assert.match(html, /<h3>Your markets<\/h3><ul class="verdicts">[\s\S]*?European Union \(EU-GMP \/ PIC\/S\)[\s\S]*?<h3>Also checked<\/h3>/);
+  assert.doesNotMatch(html, /Your target/);
+  assert.match(html, /<dt>Standards the site meets today<\/dt><dd>—<\/dd>/);
+  assert.doesNotMatch(html, /What each authority is strict about|Keep room to expand|<h2>From /, "live-only sections need the live rows; no path without held standards");
 });
 
 test("all text is escaped; the document runs no script and locks itself down", () => {
@@ -263,4 +266,81 @@ test("the export keeps the advisory group apart, after the ranked list", () => {
   assert.ok(firstAdvisory > 0, labels.join(" | "));
   assert.ok(labels.slice(firstAdvisory).every((l) => l === "Advisory (international standard)"));
   assert.match(html, /<h3>Advisory: international standard only \(\d+\)<\/h3>/);
+});
+
+// ---------------------------------------------------------------- Site Master File analysis: the export mirrors each new section
+
+// Held: US FDA. Wanted too: China (NMPA) and EU-GMP. Every sterile room at
+// 25 ACH and 19–24 °C, so both paths and the expansion list run past 3.
+const smfBusy = () => {
+  const rooms = DATA.rooms.filter((r) => r.applies_to.sterile).map((r) => r.id);
+  return demo({ targetMarkets: ["us_fda", "china_nmpa", "eu_gmp"], currentCompliance: ["us_fda"], selectedRooms: rooms,
+    roomValues: Object.fromEntries(rooms.map((id) => [id, { "HVAC-004": 25, "HVAC-002": { min: 19, max: 24 } }])) });
+};
+function both(st) {
+  const m = modelFor(st);
+  const a = { held: [...new Set(st.currentCompliance.map((k) => engine.reportKeyFor(DATA, k)))], headroom: engine.headroom(DATA, st) };
+  return {
+    page: view.resultsPage(mk, mk, m, { labels: LABELS, ...a }),
+    html: buildReport({ model: m, project: { name: "P" }, facility: FACILITY(st), meta: META, labels: LABELS, ...a }).html,
+  };
+}
+const second = (n) => (n ? String(n.children[1]).trim() : null); // a glyph span, then the word
+
+test("the export's verdict section matches the screen: headline, cross-compliance, completeness, then the two groups", () => {
+  const { page, html } = both(smfBusy());
+  const cross = text(find(page, cls("cross-compliance"))).trim();
+  assert.match(cross, /^One design meets all 6 authorities on \d+ of \d+ checked values\.$/);
+  assert.equal(field(html, "cross"), cross);
+  const sec = html.slice(html.indexOf("<h2>Verdict by market</h2>"), html.indexOf("</section>", html.indexOf("<h2>Verdict by market</h2>")));
+  assert.deepEqual([...sec.matchAll(/<h3>([^<]*)<\/h3>/g)].map((x) => x[1]), all(page, cls("verdict-group")).map((n) => text(n)));
+  assert.ok(["headline", "cross", "completeness", "verdicts"].map((c) => sec.indexOf(`class="${c}"`)).every((i, k, a) => i > 0 && (!k || a[k - 1] < i)));
+});
+
+test("the export has each 'Path to' section of the screen: same heading, intro and changes, kept apart from the main list", () => {
+  const { page, html } = both(smfBusy());
+  const paths = all(page, cls("upgrade-path"));
+  assert.equal(paths.length, 2);
+  assert.deepEqual([...html.matchAll(/<h2>(From [^<]*)<\/h2>/g)].map((x) => unescape(x[1])), paths.map((p) => text(find(p, (n) => n.tag === "h3")).trim()));
+  assert.equal((html.match(/Changes this market needs beyond what you already meet\./g) || []).length, 2);
+  const screen = all(page, cls("path-row")).map((r) => ({ change: text(find(r, cls("fix-change"))).trim(), satisfies: text(find(r, cls("fix-satisfies"))).trim() }));
+  const file = [...html.matchAll(/<li class="path-gap"[\s\S]*?<\/li>/g)].map((x) => ({ change: field(x[0], "gap-change"), satisfies: field(x[0], "gap-satisfies") }));
+  assert.ok(screen.length > 6, `${screen.length} path rows`);
+  assert.deepEqual(file, screen, "every row, including those behind 'Show all'");
+  assertScreenInExport(exportedGaps(html), screenGapsOf(page));
+});
+const screenGapsOf = (page) => all(page, cls("fix-row")).map((row) => ({
+  change: text(find(row, cls("fix-change"))).trim(), label: text(find(row, cls("fix-obligation"))).trim(),
+  source: text(find(row, cls("fix-source"))).replace(/^Source:\s*/, "").trim(), satisfies: text(find(row, cls("fix-satisfies"))).trim(),
+}));
+
+test("the export lists each authority's critical factors in the screen's words", () => {
+  const { page, html } = both(smfBusy());
+  const sec = find(page, cls("critical-factors"));
+  const screen = all(sec, (n) => n.tag === "summary" || cls("factor-none")(n)).map((n) => text(n).trim());
+  assert.equal(screen.length, 6);
+  assert.deepEqual([...html.matchAll(/<h3 class="factor-summary">([^<]*)<\/h3>/g)].map((x) => unescape(x[1])), screen);
+  const items = all(sec, cls("factor")).map((li) => [text(find(li, cls("factor-name"))), second(find(li, cls("sev-chip"))), second(find(li, cls("factor-status")))].filter(Boolean).join(" — "));
+  assert.ok(items.some((t) => / — Not met$/.test(t)) && items.some((t) => !/Not met/.test(t)));
+  assert.deepEqual([...html.matchAll(/<li class="factor">([^<]*)<\/li>/g)].map((x) => unescape(x[1])), items);
+  assert.ok(html.includes(model.NOTES.critical));
+});
+
+test("the export lists every 'Keep room to expand' row with its tier, and says once that tiers are proposed", () => {
+  const { page, html } = both(smfBusy());
+  const sec = find(page, cls("expand-section"));
+  const screen = all(sec, cls("provision")).map((li) => [text(find(li, cls("provision-text"))), text(find(li, cls("provision-tier")))]);
+  assert.ok(screen.length > 3);
+  const file = [...html.matchAll(/<li class="provision">([^<]*)(?:<span class="tier">([^<]*)<\/span>)?<\/li>/g)].map((x) => [unescape(x[1]), x[2] ? unescape(x[2]) : ""]);
+  assert.deepEqual(file, screen, "every row, including those behind 'Show all'");
+  for (const note of [model.NOTES.expand, model.NOTES.tiers]) assert.equal(html.split(note).length - 1, 1, note);
+});
+
+test("analysis rows are escaped like every other field", () => {
+  const evil = `"><img src=x onerror=1>'`;
+  const headroom = [{ id: "x", paramId: "HVAC-004", label: evil, room: "Z", roomLabel: evil, unit: evil, severity: "Critical",
+    meetsTargets: true, meetsAll: false, conflict: false, strictest: { min: 1, max: null }, drivingMin: ["eu_gmp"], drivingMax: [] }];
+  const html = buildReport({ model: modelFor(demo()), held: ["schedule_m"], headroom, project: { name: "P" }, facility: FACILITY(demo()), meta: META }).html;
+  assert.ok(html.includes("&quot;&gt;&lt;img src=x onerror=1&gt;&#39; · &quot;&gt;"), "the factor row is in the export, as text");
+  assert.doesNotMatch(html.replace(/<style>[\s\S]*?<\/style>/, ""), /<img/i);
 });
