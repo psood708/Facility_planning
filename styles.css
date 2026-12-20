@@ -609,8 +609,8 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
 
 /* ================================================================ notices */
 .notice { padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); font-size: var(--text-sm); background: var(--neutral-bg); color: var(--ink); border-left: 4px solid var(--border-strong); margin: var(--space-3) 0; }
-.notice-ok { background: var(--aligned-bg); color: var(--ink); border-left-color: var(--aligned); }
-.notice-ok::before { content: "✓ "; color: var(--aligned); font-weight: var(--weight-bold); }
+/* Success is neutral: green is reserved for compliance states. */
+.notice-ok::before { content: "✓ "; font-weight: var(--weight-bold); }
 .notice-error { background: var(--critical-bg); color: var(--ink); border-left-color: var(--critical); }
 .notice-error::before { content: "✗ "; color: var(--critical-ink); font-weight: var(--weight-bold); }
 .notice .notice-actions { margin-top: var(--space-2); }
