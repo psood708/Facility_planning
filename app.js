@@ -770,9 +770,9 @@ function resultLabels() {
 // it never edits the project.
 let viewingAuthority = null;
 
-// The planner's target markets as report authorities (EU-GMP and PIC/S are one).
-function reportTargets() {
-  return [...new Set(state.targetMarkets.map((k) => FacilityEngine.reportKeyFor(DATA, k)).filter(Boolean))];
+// The planner's target markets (or other authority keys) as report authorities (EU-GMP and PIC/S are one).
+function reportTargets(keys = state.targetMarkets) {
+  return [...new Set(keys.map((k) => FacilityEngine.reportKeyFor(DATA, k)).filter(Boolean))];
 }
 
 function authorityOpts(snapshot) {
@@ -802,10 +802,11 @@ function authorityOpts(snapshot) {
 // "Download report" (bottom bar) exports a self-contained HTML gap report
 // built from the model on screen. model is null for read-only saved results,
 // which must be re-evaluated first (their suggested changes are recomputed,
-// not saved). Returns the reason the button is off, or null.
+// not saved). extra: { held, headroom }, the live inputs of the analysis
+// sections. Returns the reason the button is off, or null.
 let reportModel = null;
-function setDownload(model) {
-  reportModel = model && !model.empty ? model : null;
+function setDownload(model, extra) {
+  reportModel = model && !model.empty ? { model, ...extra } : null;
   const btn = document.getElementById("btn-download");
   btn.disabled = !reportModel;
   if (reportModel) { btn.removeAttribute("aria-describedby"); return null; }
@@ -818,16 +819,19 @@ function setDownload(model) {
 // "YYYY-MM-DDTHH:MM" in the viewer's time zone.
 const localTimestamp = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-function downloadReport(model) {
+function downloadReport({ model, held, headroom }) {
   const category = (CATEGORY_DEFS.find((c) => c.key === state.category) || {}).label || "";
   const { filename, html } = ReportExport.buildReport({
     model,
+    held,
+    headroom,
     labels: resultLabels(),
     project: { name: CURRENT ? CURRENT.name : "" },
     facility: {
       category,
       forms: state.specificForms.slice(),
       targets: reportTargets().map((k) => FacilityEngine.reportLabel(DATA, k)),
+      held: held.map((k) => FacilityEngine.reportLabel(DATA, k)),
       primary: state.primaryAuthority ? FacilityEngine.reportLabel(DATA, state.primaryAuthority) : "",
     },
     meta: {
@@ -895,7 +899,8 @@ function renderResults() {
   const labels = resultLabels();
 
   const panel = h("div", { class: "panel results-panel" });
-  panel.appendChild(stepHead(4));
+  const dataDate = (DATA.manifest || {}).data_date;
+  panel.appendChild(stepHead(4, dataDate ? "Benchmark data as of " + ResultsView.formatDay(dataDate) : null));
 
   structural.forEach((f) => {
     panel.appendChild(h("div", { class: "structural-banner" }, [h("strong", {}, "Regulatory vacuum flagged"), f.message]));
@@ -903,9 +908,14 @@ function renderResults() {
 
   const compact = ResultsSnapshot.compact(all, evalState);
   const model = ResultsModel.build(compact, labels, { targets: reportTargets() });
-  const why = setDownload(model);
+  // The planner's own state, not evalState: headroom compares against their targets.
+  const extra = { held: reportTargets(state.currentCompliance), headroom: FacilityEngine.headroom(DATA, state) };
+  const why = setDownload(model, extra);
   if (why) panel.appendChild(why);
-  panel.appendChild(ResultsView.resultsPage(h, s, model, { numeric: ResultsModel.numericGaps(rows, evalState.targetMarkets, labels), labels, authority: authorityOpts(compact), dataDate: (DATA.manifest || {}).data_date }));
+  panel.appendChild(ResultsView.resultsPage(h, s, model, {
+    ...extra, numeric: ResultsModel.numericGaps(rows, evalState.targetMarkets, labels), labels, authority: authorityOpts(compact),
+    onEditHeld: () => { showStep(1); focusField("currentCompliance"); },
+  }));
 
   // Values entered for parameters no authority checks: shown nowhere else, kept collapsed.
   const detail = h("div", { class: "full-detail-body" });

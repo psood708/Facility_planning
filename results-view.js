@@ -171,56 +171,26 @@
 
   // ------------------------------------------------------------ verdict per market
 
-  // Authority × severity matrix (results redesign, Phase 2): one row per
-  // market in verdict order, gaps counted by severity. It is a real table,
-  // so the numbers are the chart; cells are tinted by severity only when
-  // they hold a gap, and always carry a glyph and the count.
-  function severityMatrix(h, model) {
-    const sev = model.severity;
-    if (!sev.total) return null;
-    const byKey = new Map(model.markets.map((m) => [m.key, m]));
-    const rows = model.verdicts.map((v) => {
-      const m = byKey.get(v.key);
-      const head = h("th", { scope: "row" }, h("span", { class: "mx-place" }, m.place));
-      if (m.verdictKey === "not_covered") return h("tr", { class: "mx-row mx-quiet" }, [head, h("td", { class: "mx-note", colspan: "3" }, "Not covered by this dataset")]);
-      if (!m.checked) return h("tr", { class: "mx-row mx-quiet" }, [head, h("td", { class: "mx-note", colspan: "3" }, "Nothing checked yet")]);
-      return h("tr", { class: "mx-row" }, [head].concat(SEVERITIES.map((k) => {
-        const n = m.gapsBySeverity[k];
-        const key = k.toLowerCase();
-        return h("td", { class: `mx-cell mx-${key}` + (n ? "" : " mx-zero") }, n
-          ? [h("span", { class: "swatch sw-sev-" + key, "aria-hidden": "true" }), glyph(h, SEV_GLYPH[k]), h("span", { class: "mx-count" }, String(n))]
-          : "0");
-      })));
-    });
-    const takeaway = sev.Critical
-      ? `${sev.Critical} of ${plural(sev.total, "change")} ${sev.Critical === 1 ? "is" : "are"} critical — fix ${sev.Critical === 1 ? "it" : "these"} first.`
-      : `None of the ${plural(sev.total, "change")} is critical.`;
-    return figure(h, "severity-matrix", "Gaps by authority and severity", takeaway, [
-      scrollRegion(h, "Gaps by authority and severity", h("table", { class: "mx-table" }, [
-        h("caption", { class: "visually-hidden" }, "Gaps by authority and severity (one change can close a gap for several authorities)"),
-        h("thead", {}, h("tr", {}, [h("th", { scope: "col" }, "Authority")].concat(SEVERITIES.map((k) => h("th", { scope: "col" }, sevWord(k)))))),
-        h("tbody", {}, rows),
-      ])),
-    ]);
-  }
-
-  // The answer first: one plain line per market (targets first), how much of
-  // the facility was actually checked, and how many changes are needed.
-  function verdictSection(h, s, model, { stale } = {}) {
+  // The answer first: how many changes, whether one design meets every
+  // authority, how much was checked, then one plain line per market (the
+  // planner's markets, then the rest).
+  function verdictSection(h, s, model) {
     const id = nextId("verdicts");
+    const cross = RM.crossText(model);
     return h("section", { class: "results-verdicts", "aria-labelledby": id }, [
       h("h3", { id }, "Verdict by market"),
-      h("ul", { class: "verdict-list" }, model.verdicts.map((v) => h("li", { class: "verdict-item verdict-" + v.verdictKey }, [
+      h("p", { class: "headline" }, RM.fixSummary(model)),
+      cross ? h("p", { class: "cross-compliance" }, cross) : null,
+      h("p", { class: "completeness" }, RM.completenessText(model)),
+    ].concat(RM.verdictGroups(model).flatMap((g) => [
+      g.title ? h("h4", { class: "verdict-group" }, g.title) : null,
+      h("ul", { class: "verdict-list" }, g.verdicts.map((v) => h("li", { class: "verdict-item verdict-" + v.verdictKey }, [
         glyph(h, VERDICT_GLYPH[v.verdictKey] || "?", "verdict-glyph"),
         h("span", { class: "verdict-place" }, v.place),
-        v.target ? h("span", { class: "target-badge" }, "Your target") : null,
         h("span", { class: "verdict-word" }, v.word),
         h("span", { class: "verdict-detail" }, v.detail),
       ]))),
-      h("p", { class: "completeness" }, RM.completenessText(model)),
-      h("p", { class: "headline" }, RM.fixSummary(model)),
-      severityMatrix(h, model),
-    ]);
+    ])));
   }
 
   function emptyPanel(h, title, body) {
@@ -230,12 +200,10 @@
 
   // ------------------------------------------------------------ scorecards
 
+  // The verdict and gaps by severity are in the verdict list; this is the
+  // met / not met breakdown behind them.
   function scorecard(h, s, m) {
-    const v = VERDICT[m.verdictKey] || VERDICT.insufficient;
-    const head = h("div", { class: "sc-head" }, [
-      h("h5", { class: "sc-name" }, m.place),
-      h("span", { class: "verdict-badge verdict-" + m.verdictKey }, [glyph(h, v.glyph), h("span", { class: "verdict-word" }, v.word)]),
-    ]);
+    const head = h("h5", { class: "sc-name" }, m.place);
     if (m.verdictKey === "not_covered") {
       return h("li", { class: "scorecard sc-not_covered" }, [
         head,
@@ -250,16 +218,12 @@
     const present = ["compliant", "non_compliant"].filter((k) => c[k]);
     const noRule = c.not_regulated + c.not_covered;
     const unchecked = [c.no_value ? `${c.no_value} ${c.no_value === 1 ? "needs" : "need"} a value` : null, noRule ? `${noRule} ${STATUS_WORD.no_rule}` : null].filter(Boolean).join(" · ");
-    const gaps = SEVERITIES.filter((k) => m.gapsBySeverity[k]);
     return h("li", { class: "scorecard sc-" + m.verdictKey }, [
       head,
       segmentedBar(s, ["compliant", "non_compliant"].map((k) => ({ value: c[k], cls: "st-" + k })), { className: "status-bar", decorative: true }),
       h("p", { class: "sc-met" }, [h("strong", {}, m.checked ? `${m.met} of ${plural(m.checked, "check")} met` : "Nothing checked yet")]),
       present.length ? h("ul", { class: "legend sc-legend" }, present.map((k) => legendItem(h, "sw-" + k, GLYPH[k], `${c[k]} ${STATUS_WORD[k]}`))) : null,
       unchecked ? h("p", { class: "sc-unchecked" }, unchecked) : null,
-      h("p", { class: "sc-gaps" }, gaps.length
-        ? [h("span", {}, "Gaps:")].concat(gaps.map((k, i) => h("span", { class: "sc-gap" }, [h("span", { class: "swatch sw-sev-" + k.toLowerCase(), "aria-hidden": "true" }), `${m.gapsBySeverity[k]} ${sevWord(k).toLowerCase()}${i < gaps.length - 1 ? "," : ""}`])))
-        : m.checked ? "No gaps against this authority." : "No checks with a value yet."),
     ]);
   }
 
@@ -289,11 +253,12 @@
   // One fix: severity and label tag, a short title, the full suggested
   // change, how many authorities it satisfies, and its source as a footnote.
   // covered: the covered authorities' keys, one strip cell each.
-  function fixItem(h, f, labels, covered) {
+  function fixItem(h, f, labels, covered, rowClass = "fix-row") {
     const sev = f.severity.toLowerCase();
     const keys = covered && covered.length ? covered : f.marketsFailing;
-    // The strip is a picture of the words beside it, so screen readers get the words.
-    const markets = [
+    // The strip is a picture of the words beside it, so screen readers get the
+    // words; "Satisfies 6 of 6" needs neither.
+    const markets = f.basis === "authority" && f.satisfies === f.of ? [] : [
       h("span", { class: "unlock-strip", "aria-hidden": "true" }, keys.map((mk) => h("span", {
         class: "unlock-cell" + (f.marketsFailing.includes(mk) ? " unlock-on" : "") + (f.basis === "fallback" ? " unlock-advisory" : ""),
       }, short(mk)))),
@@ -303,7 +268,7 @@
     const cited = Array.isArray(f.sources) ? f.sources.filter((x) => x !== PENDING) : null;
     const source = !cited || (f.sources.length && !cited.length) ? null
       : h("p", { class: "fix-source" }, "Source: " + (cited.length ? cited.join("; ") : "No source recorded"));
-    return h("li", { class: "fix fix-row fix-" + f.basis + " fix-sev-" + sev + (f.mandatory ? " fix-mandatory" : "") }, [
+    return h("li", { class: `fix ${rowClass} fix-` + f.basis + " fix-sev-" + sev + (f.mandatory ? " fix-mandatory" : "") }, [
       h("div", { class: "fix-head" }, [
         h("span", { class: "sev-chip" }, [glyph(h, SEV_GLYPH[f.severity]), sevWord(f.severity)]),
         f.mandatory ? h("span", { class: "fix-obligation ob-" + f.group }, f.labelText || "") : null,
@@ -331,17 +296,19 @@
   // only" filter when the list mixes mandatory and other gaps. Filtering
   // rebuilds the list from the matching changes (so they lead it, numbered
   // from 1) and announces how many are shown.
-  function rankedList(h, fixes, labels, covered) {
-    const lists = (subset, noun) => {
-      const rows = subset.map((f) => fixItem(h, f, labels, covered));
-      return [
-        h("ol", { class: "fixes fixes-top" }, rows.slice(0, FIX_LIMIT)),
-        rows.length > FIX_LIMIT ? h("details", { class: "show-all" }, [
-          h("summary", {}, `Show all ${rows.length} ${noun}`),
-          h("ol", { class: "fixes fixes-more", start: String(FIX_LIMIT + 1) }, rows.slice(FIX_LIMIT)),
-        ]) : null,
-      ].filter(Boolean);
-    };
+  // Top 3 rows, the rest behind "Show all <n> <noun>".
+  const topAndRest = (h, rows, noun) => [
+    h("ol", { class: "fixes fixes-top" }, rows.slice(0, FIX_LIMIT)),
+    rows.length > FIX_LIMIT ? h("details", { class: "show-all" }, [
+      h("summary", {}, `Show all ${rows.length} ${noun}`),
+      h("ol", { class: "fixes fixes-more", start: String(FIX_LIMIT + 1) }, rows.slice(FIX_LIMIT)),
+    ]) : null,
+  ].filter(Boolean);
+
+  // rowClass / suffix: a path list's rows stay apart from the main list's,
+  // and its "Show all" names its market.
+  function rankedList(h, fixes, labels, covered, { rowClass, suffix = "" } = {}) {
+    const lists = (subset, noun) => topAndRest(h, subset.map((f) => fixItem(h, f, labels, covered, rowClass)), noun + suffix);
     const holder = h("div", { class: "fix-lists" }, lists(fixes, "changes"));
     if (!(fixes.some((f) => f.mandatory) && fixes.some((f) => !f.mandatory))) return h("div", { class: "gap-group gap-gaps" }, [holder]);
     const status = h("p", { class: "visually-hidden fix-filter-status", role: "status" }, "");
@@ -359,13 +326,15 @@
     return h("div", { class: "gap-group gap-gaps" }, [button, status, holder]);
   }
 
+  const coveredKeys = (model) => model.markets.filter((m) => m.verdictKey !== "not_covered").map((m) => m.key);
+
   // Cross-authority fix list: one list ranked by severity (results redesign),
   // the legal label as a tag; advisory suggestions in a quiet group after it.
   function fixList(h, model, labels) {
     const groups = model.gapGroups || [];
     const main = (groups.find((g) => g.key === "gaps") || { fixes: [] }).fixes;
     const advisory = groups.find((g) => g.key === "advisory") || { label: "", fixes: [] };
-    const covered = model.markets.filter((m) => m.verdictKey !== "not_covered").map((m) => m.key);
+    const covered = coveredKeys(model);
     const body = [h("h3", {}, "What to fix first")];
     if (!main.length) {
       const checked = model.markets.some((m) => m.checked);
@@ -635,7 +604,72 @@
     return h("section", { class: "numeric-section" }, body);
   }
 
-  // ------------------------------------------------------------ page
+  // ------------------------------------------------------------ Site Master File analysis
+
+  const REEVALUATE = "Re-evaluate with current data to see this.";
+
+  // "Path to <market>": for each target not held today, the changes beyond
+  // the held standards (held: report keys; undefined in the saved view).
+  // Nothing held yet: one line pointing to Step 1 instead.
+  function pathSections(h, model, labels, { held, onEditHeld } = {}) {
+    if (!Array.isArray(held) || !model.markets.some((m) => m.target && m.verdictKey !== "not_covered")) return [];
+    if (!held.length) {
+      return [h("p", { class: "held-prompt" }, [
+        "Tick the standards the site meets today (Step 1) to see only the changes beyond them.",
+        onEditHeld ? h("button", { type: "button", class: "secondary small", onclick: onEditHeld }, "Go to Step 1") : null,
+      ])];
+    }
+    const covered = coveredKeys(model);
+    return RM.upgradePath(model, held).map((p) => {
+      const id = nextId("path");
+      return h("section", { class: "upgrade-path", "aria-labelledby": id }, [
+        h("h3", { id }, RM.pathTitle(held, p)),
+        h("p", { class: "section-lede" }, RM.NOTES.path),
+        p.fixes.length
+          ? rankedList(h, p.fixes, labels, covered, { rowClass: "path-row", suffix: " for " + p.place })
+          : h("p", { class: "positive-note" }, [glyph(h, "✓", "glyph-ok"), RM.NOTES.pathNone]),
+      ]);
+    });
+  }
+
+  // "What each authority is strict about": one collapsed group per covered
+  // authority. Needs the live headroom rows, so the saved view says so.
+  function criticalSection(h, model, { headroom, stale } = {}) {
+    const body = [h("h3", {}, "What each authority is strict about")];
+    if (stale) body.push(h("p", { class: "chart-note" }, REEVALUATE));
+    else {
+      body.push(h("p", { class: "section-lede" }, RM.NOTES.critical));
+      RM.criticalFactors(model, headroom).forEach((a) => body.push(!a.items.length
+        ? h("p", { class: "factor-none" }, RM.factorSummary(a))
+        : h("details", { class: "factor-group" }, [
+          h("summary", {}, RM.factorSummary(a)),
+          h("ul", { class: "factors" }, a.items.map((i) => h("li", { class: "factor" }, [
+            h("span", { class: "factor-name" }, `${i.label} · ${i.roomLabel}`),
+            h("span", { class: "sev-chip" }, [glyph(h, SEV_GLYPH[i.severity]), sevWord(i.severity)]),
+            i.failing ? h("span", { class: "factor-status" }, [glyph(h, "✗"), V.status.non_compliant]) : null,
+          ]))),
+        ])));
+    }
+    return h("section", { class: "critical-factors" }, body);
+  }
+
+  // "Keep room to expand": values that meet the planner's markets but would
+  // shut out another authority, hardest to change later first. Live only.
+  function expandSection(h, { headroom, stale } = {}) {
+    const title = h("h3", {}, "Keep room to expand");
+    if (stale) return h("section", { class: "expand-section" }, [title, h("p", { class: "chart-note" }, REEVALUATE)]);
+    const rows = RM.expansionProvisions(headroom);
+    if (!rows.length) return null;
+    return h("section", { class: "expand-section" }, [
+      title,
+      h("p", { class: "section-lede" }, RM.NOTES.expand),
+      ...topAndRest(h, rows.map((p) => h("li", { class: "provision" }, [
+        h("span", { class: "provision-text" }, RM.provisionText(p)),
+        p.tier ? h("span", { class: "provision-tier" }, V.tier[p.tier]) : null,
+      ])), "provisions"),
+      h("p", { class: "chart-note" }, RM.NOTES.tiers),
+    ]);
+  }
 
   // ---------------------------------------------------------------- one authority (Milestone 3)
 
@@ -714,22 +748,25 @@
     return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   };
 
-  // Order (results redesign): verdict per market → top fixes → room grid →
-  // range charts → per-authority detail → primary-authority evidence last.
+  // Order: verdict per market → path to each market not held → top fixes →
+  // room grid → critical factors → range charts → room to expand →
+  // per-authority detail → primary-authority evidence last.
+  // opts: { labels, numeric, authority, stale, held, headroom, onEditHeld }
   function resultsPage(h, s, model, opts = {}) {
     const labels = opts.labels || { market: (mk) => ((model && model.markets.find((m) => m.key === mk)) || {}).label || mk };
-    const dataDate = opts.dataDate ? h("p", { class: "data-date" }, "Benchmark data as of " + formatDay(opts.dataDate)) : null;
     const evidence = opts.authority ? authorityView(h, opts.authority) : null;
     if (!model || model.empty) {
-      return h("div", { class: "results-page" }, [dataDate, emptyPanel(h, "No results yet", "Select at least one target market and room, then enter values."), evidence]);
+      return h("div", { class: "results-page" }, [emptyPanel(h, "No results yet", "Select at least one target market and room, then enter values."), evidence]);
     }
     const checked = model.markets.some((m) => m.checked);
     return h("div", { class: "results-page" + (opts.stale ? " results-stale" : "") }, [
-      dataDate,
-      verdictSection(h, s, model, opts),
+      verdictSection(h, s, model),
+      ...(checked ? pathSections(h, model, labels, opts) : []),
       checked ? fixList(h, model, labels) : emptyPanel(h, "Nothing was checked yet", RM.fixSummary(model)),
       checked ? roomGrid(h, model) : null,
+      checked ? criticalSection(h, model, opts) : null,
       checked ? numericSection(h, s, opts.numeric, { labels, stale: opts.stale }) : null,
+      checked ? expandSection(h, opts) : null,
       scorecards(h, s, model),
       evidence,
     ]);

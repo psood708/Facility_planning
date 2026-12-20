@@ -31,5 +31,5 @@ test("the severity rail is a border, so it survives forced colours", () => {
 
 test("forced colours keep every encoding that colour alone would lose", () => {
   const block = (CSS.match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/g) || []).join("\n");
-  for (const sel of [".cell-fail", ".mx-cell", ".unlock-on", ".band-edge", ".miss", ".verdict-glyph"]) assert.ok(block.includes(sel), `${sel} in a forced-colors rule`);
+  for (const sel of [".cell-fail", ".unlock-on", ".band-edge", ".miss", ".verdict-glyph"]) assert.ok(block.includes(sel), `${sel} in a forced-colors rule`);
 });
