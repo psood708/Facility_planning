@@ -67,7 +67,7 @@
       const target = open ? confirmButton : deleteButton;
       if (target.focus) target.focus();
     };
-    const deleteButton = h("button", { type: "button", class: "secondary small", onclick: () => toggleConfirm(true) }, ["Delete", forName(h, p.name)]);
+    const deleteButton = h("button", { type: "button", class: "link-button", onclick: () => toggleConfirm(true) }, ["Delete", forName(h, p.name)]);
     const confirmButton = h("button", { type: "button", class: "danger small", onclick: () => onDelete(p) }, "Delete permanently");
     const confirmBox = h("span", { class: "confirm-delete", role: "group", "aria-label": `Confirm deleting “${p.name}”`, hidden: "hidden" }, [
       h("span", { class: "confirm-text" }, "This can't be undone."),

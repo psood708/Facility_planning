@@ -1349,14 +1349,16 @@ async function renderProjects(announcement) {
   // Loading text is a status message so screen readers hear it finish.
   const body = h("div", { class: "projects-body", "aria-busy": "true" }, h("p", { class: "loading-state", role: "status" }, "Loading your projects…"));
   const summary = h("p", { class: "field-hint projects-summary" });
+  // Said only when a row is flagged or warned; the sign-in page says it up front.
+  const retention = h("p", { class: "field-hint", hidden: "hidden" }, "A project is deleted 6 months after its last edit, with a 30-day warning first. Opening a project doesn't count as an edit.");
   root.appendChild(
     h("div", { class: "panel" }, [
       h("div", { class: "projects-head" }, [
         h("h2", {}, "Your projects"),
         h("button", { type: "button", onclick: () => go("#/projects/new") }, "New project"),
       ]),
-      h("p", { class: "field-hint" }, "A project is deleted 6 months after its last edit, with a 30-day warning first. Opening a project doesn't count as an edit."),
       summary,
+      retention,
       body,
     ])
   );
@@ -1369,6 +1371,7 @@ async function renderProjects(announcement) {
     body.removeAttribute("aria-busy");
     const text = ProjectsView.listSummary(items);
     if (text) summary.appendChild(document.createTextNode(text));
+    retention.hidden = !items.some((p) => p.retention && p.retention.state !== "ok");
     body.appendChild(
       ProjectsView.projectList(h, items, {
         onKeep: (p) => STORE.keep(p.id).then(() => token === renderToken && renderProjects(`Kept “${p.name}” — the 6-month clock has restarted`), showListError),

@@ -635,15 +635,16 @@ details.room-panel > summary:focus-visible { outline: 2px solid var(--focus-ring
   background: var(--panel);
 }
 .project-row:hover { background: var(--bg); }
-/* Flagged/warning rows: coloured edge + tint + a text badge/hint. */
-.project-row.row-flagged { border-left-color: var(--critical); background: var(--critical-bg); }
+/* Flagged/warning rows: coloured edge + a text badge/hint. */
+.project-row.row-flagged { border-left-color: var(--critical); }
 .project-row.row-warning { border-left-color: var(--significant); }
 .row-main { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 280px; }
-.project-name { font-weight: var(--weight-bold); font-size: var(--text-md); color: var(--accent-dark); overflow-wrap: anywhere; padding: 2px 0; }
+.project-name { font-weight: var(--weight-semibold); font-size: var(--text-md); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; padding: 2px 0; }
+.project-name:hover { text-decoration: underline; }
 .row-meta { font-variant-numeric: tabular-nums; }
 .row-hint { font-size: var(--text-sm); color: var(--significant-ink); font-weight: var(--weight-semibold); }
 .row-hint::before { content: "! "; font-weight: var(--weight-bold); }
-.badge-danger { align-self: flex-start; background: var(--critical); color: #fff; font-weight: var(--weight-bold); margin: 2px 0 0; font-variant-numeric: tabular-nums; white-space: normal; }
+.badge-danger { align-self: flex-start; background: var(--critical-bg); color: var(--critical-ink); margin: 2px 0 0; font-variant-numeric: tabular-nums; white-space: normal; }
 .row-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 .confirm-delete { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .confirm-text { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--critical-ink); }
