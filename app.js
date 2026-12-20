@@ -359,7 +359,7 @@ function renderStep2() {
     return h("fieldset", { class: "room-group", "data-group": String(gi) }, [
       h("legend", {}, [g.stage, h("span", { class: "legend-count", id: countId }, "")]),
       h("div", { class: "room-group-actions" },
-        h("button", { type: "button", class: "secondary small", onclick: selectGroup }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)])),
+        h("button", { type: "button", class: "link-button", onclick: selectGroup }, ["Select all", h("span", { class: "visually-hidden" }, " in " + g.stage)])),
       h("ul", { class: "checkbox-list" }, rows),
     ]);
   });
@@ -671,14 +671,15 @@ function splitParamGroups(params, valueOf, setValue, scope, notesShown) {
 function renderStep3() {
   const n = 3;
   const root = document.getElementById("step-3");
+  const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
+  const open = WizardView.openRooms(root.querySelectorAll("details.room-panel"), selectedRooms.map((r) => r.id));
   clear(root);
 
   const params = relevantParams();
   const facilityParams = params.filter((p) => appliesAtNormalized(p) === "facility");
   const roomParams = params.filter((p) => appliesAtNormalized(p) === "room");
-  const selectedRooms = state.selectedRooms.map((id) => DATA.roomById[id]).filter(Boolean);
 
-  root.appendChild(h("div", { class: "panel" }, stepHead(n, "Fill in what you know and leave the rest blank. Nothing is guessed. Optional values are recorded but not checked.")));
+  root.appendChild(stepHead(n, "Fill in what you know and leave the rest blank — nothing is guessed."));
   const notesShown = new Set();
 
   if (facilityParams.length) {
@@ -694,17 +695,17 @@ function renderStep3() {
     root.appendChild(h("div", { class: "panel" }, h("p", { class: "empty-hint" }, "No rooms selected — go back to Step 2 to choose the rooms to assess.")));
   }
 
-  // One fold-out panel per room, the first open; its summary says how many
-  // checked values are filled and updates as the planner types.
+  // One fold-out panel per room (which are open: WizardView.openRooms); its
+  // summary says how many checked values are filled and updates as the planner types.
   const checked = checkedParamIds();
-  selectedRooms.forEach((room, i) => {
+  selectedRooms.forEach((room) => {
     state.roomValues[room.id] = state.roomValues[room.id] || {};
     const values = state.roomValues[room.id];
     const titleId = "room-title-" + room.id;
     const counted = ["DIM-001"].concat(roomParams.filter((p) => p.id !== "DIM-001" && checked.has(p.id) && (!PARAM_ROOM_FILTERS[p.id] || PARAM_ROOM_FILTERS[p.id](room))).map((p) => p.id));
     const filledText = () => `${counted.filter((id) => isFilled(values[id])).length} of ${counted.length} filled`;
     const filled = h("span", { class: "room-filled" }, filledText());
-    const section = h("details", { class: "panel room-panel", open: i === 0 ? "open" : null });
+    const section = h("details", { class: "panel room-panel", "data-room": room.id, open: open.has(room.id) ? "open" : null });
     section.appendChild(h("summary", { class: "room-panel-head" }, [
       h("h3", { id: titleId }, room.name),
       h("span", { class: "room-sub" }, [`${room.process_stage} · Typical grade: ${room.typical_grade} · `, filled]),
@@ -1395,6 +1396,7 @@ function startNewProject() {
   categoryMemory = {}; viewingAuthority = null; resetIntake();
   ProjectState.resetState(state);
   roomFilter = "";
+  clear(document.getElementById("step-3")); // room panels start folded as on arrival
   stepErrors = null;
   setCurrent({ id: null, name: "", notes: "", results: null, retention: null });
   showView("view-wizard");
@@ -1416,6 +1418,7 @@ async function openProject(id) {
   categoryMemory = {}; viewingAuthority = null; resetIntake();
   ProjectState.resetState(state, p.inputs);
   roomFilter = "";
+  clear(document.getElementById("step-3"));
   stepErrors = null;
   setCurrent({ id: p.id, name: p.name, notes: p.notes, results: p.results, retention: p.retention });
   showView("view-wizard");
