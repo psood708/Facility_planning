@@ -6,12 +6,15 @@
  * Extractor contract (an AI extractor can implement the same shape later):
  *   extractor = { id, label, run(doc, { DATA }) -> Candidate[] }
  *   doc = { name, pages: [{ index, source: "text"|"ocr", lines: DocLines.toLines(items) }] }
- *   Candidate = { target, value, display, source: { page, text }, confidence, reason, converted }
- *     target: { kind: "category" | "form" | "devStage" | "market" | "note" }
+ *   Candidate = { target, value, display, source: { page, text, section? }, confidence, reason, converted }
+ *     target: { kind: "category" | "form" | "devStage" | "market" | "held" | "note" }
  *           | { kind: "room", roomId }
  *           | { kind: "param", scope: "facility", paramId }
  *           | { kind: "param", scope: "room", roomId, paramId }
  *     confidence: "high" | "medium" | "low"
+ *     held: value is an authority key the site is already inspected or
+ *       certified against (Site Master File section 1) -> state.currentCompliance.
+ *     source.section: the Site Master File heading the line sits under ("4.1 Premises").
  * Document text is untrusted: every lookup keyed by it uses hasOwn, and
  * values only reach the project through ProjectState.validateInputs.
  * Browser: window.IntakeMatch; Node: module.exports.
@@ -268,7 +271,7 @@
   function fromTables(page, ctx, out, used) {
     const tables = DocLines.tables(page.lines, (l) => isHeaderLine(l, ctx));
     for (const t of tables) {
-      t.lineIndexes.forEach((i) => used.add(i));
+      t.lineIndexes.forEach((i) => used.add(page.lines[i]));
       const roles = t.header.map(roleOf);
       const roomCol = roles.indexOf("room");
       const paramCol = roles.indexOf("param");
@@ -321,7 +324,7 @@
   }
 
   function fromFreeText(page, ctx, out, used) {
-    const free = page.lines.filter((l, i) => !used.has(i));
+    const free = page.lines.filter((l) => !used.has(l));
     const sentenceSpans = [];
     // Recommendation sentences: "Increase <param> in '<room>' from <value> to …".
     const joined = free.filter((l) => !l.label).map((l) => l.text).join(" ");
@@ -379,25 +382,28 @@
   // Text for facility-level words: table cells and quoted names (room names in
   // recommendation sentences) are left out so "Sterile Dry Powder Filling"
   // doesn't count as the document saying "sterile".
-  function prose(pages, usedByPage, DATA) {
+  function prose(pages, used, DATA) {
     return pages.map((p) => ({
       page: p.index,
-      lines: p.lines.filter((l, i) => !(usedByPage.get(p.index) || new Set()).has(i))
-        .map((l) => withoutRoomNames(l.text.replace(/['‘][^'’]{2,120}['’]/g, " "), DATA)),
+      lines: p.lines.filter((l) => !used.has(l))
+        .map((l) => ({ line: l, text: withoutRoomNames(l.text.replace(/['‘][^'’]{2,120}['’]/g, " "), DATA) })),
     }));
   }
   const firstLine = (texts, phrase) => {
-    for (const t of texts) for (const line of t.lines) if (V.hasPhrase(line, phrase)) return { page: t.page, text: line };
+    for (const t of texts) for (const x of t.lines) if (V.hasPhrase(x.text, phrase)) return { page: t.page, text: x.text, line: x.line };
     return null;
   };
 
-  function facilityLevel(pages, ctx, out, usedByPage) {
-    const texts = prose(pages, usedByPage, ctx.DATA);
-    const allTexts = pages.map((p) => ({ page: p.index, lines: p.lines.map((l) => l.text) }));
+  function facilityLevel(pages, ctx, out, used) {
+    const texts = prose(pages, used, ctx.DATA);
+    const allTexts = pages.map((p) => ({ page: p.index, lines: p.lines.map((l) => ({ line: l, text: l.text })) }));
     const DATA = ctx.DATA;
     const label = (key) => (ProjectState.CATEGORY_DEFS.find((c) => c.key === key) || {}).label || key;
-    // Markets: the dataset's own labels and the extra names.
-    for (const a of DATA.authorities || []) {
+    const at = (hit) => sourceOf(hit.page, hit.text, ctx.smf && ctx.smf.get(hit.line));
+    // Markets: the dataset's own labels and the extra names. A Site Master
+    // File names authorities everywhere; the SMF extractor reads only its
+    // sections 1 and 4.1 for them.
+    for (const a of ctx.smf ? [] : DATA.authorities || []) {
       const phrases = [a.label].concat(own(V.MARKET_WORDS, a.key) ? V.MARKET_WORDS[a.key] : []);
       let hit = null;
       for (const ph of phrases) { hit = firstLine(allTexts, ph); if (hit) break; }
@@ -416,7 +422,7 @@
     let category = null;
     if (scores.length && (scores.length === 1 || scores[0].n > scores[1].n)) {
       category = scores[0].key;
-      out.push({ target: { kind: "category" }, value: category, display: label(category), source: { page: scores[0].hit.page, text: clip(scores[0].hit.text) }, confidence: scores[0].n >= 2 ? "high" : "medium", reason: "category named in the document", converted: null });
+      out.push({ target: { kind: "category" }, value: category, display: label(category), source: at(scores[0].hit), confidence: scores[0].n >= 2 ? "high" : "medium", reason: "category named in the document", converted: null });
     }
     // …or, failing that, the rooms found: rooms that exist in only one category decide it.
     if (!category) {
@@ -444,11 +450,11 @@
       const hit = firstLine(texts, phrase);
       if (!hit) continue;
       seen.add(form);
-      out.push({ target: { kind: "form" }, value: form, display: form, source: { page: hit.page, text: clip(hit.text) }, confidence: phrase === form ? "high" : "medium", reason: "dosage form named in the document", converted: null });
+      out.push({ target: { kind: "form" }, value: form, display: form, source: at(hit), confidence: phrase === form ? "high" : "medium", reason: "dosage form named in the document", converted: null });
     }
     for (const [phrase, stage] of Object.entries(V.DEV_STAGE_WORDS)) {
       const hit = firstLine(texts, phrase);
-      if (hit) { out.push({ target: { kind: "devStage" }, value: stage, display: stage, source: { page: hit.page, text: clip(hit.text) }, confidence: "medium", reason: "development stage named in the document", converted: null }); break; }
+      if (hit) { out.push({ target: { kind: "devStage" }, value: stage, display: stage, source: at(hit), confidence: "medium", reason: "development stage named in the document", converted: null }); break; }
     }
   }
 
@@ -464,29 +470,172 @@
     }
   }
 
+  // ------------------------------------------------------------ Site Master File
+
+  // shortcut: headings, title and the line guards below are tuned on synthetic
+  // files in the PIC/S PE 008-4 and India Appendix-I layouts only; tune them
+  // (and V.SMF_HEADINGS) against the planner's real SMFs when they arrive.
+  const NUMBERED = /^(?:(?:chapter|section)\s+)?(\d{1,2}(?:\s*[.,]\s*[0-9lIO]{1,2}){0,3})[.):]?\s+(\S.*)$/i;
+  const APPENDIX = /^(?:appendix|annexure)\s*[-–—:.]?\s*(\d{1,2})\b/i;
+
+  // A chapter heading line -> { title, role, appendix? }, or null. Numbered
+  // headings may run on and must carry a number their wording allows (so a
+  // numbered list item "3. Production of tablets" in section 1 isn't one);
+  // unnumbered ones start with a capital and are the wording alone or in
+  // capitals, with no digits or colon ("Water Conductivity: 5.1", "Water
+  // analysis" and a wrapped "premises" are not headings).
+  function smfHeading(text) {
+    const raw = String(text).trim();
+    if (raw.length > 140 || /\.$/.test(raw)) return null;
+    let m = raw.match(APPENDIX);
+    if (m) {
+      if (V.tokens(raw).length > 12) return null;
+      const n = Number(m[1]);
+      return { title: `Appendix ${n}`, role: own(V.SMF_APPENDIX_ROLES, n) ? V.SMF_APPENDIX_ROLES[n] : "other", appendix: true };
+    }
+    m = raw.match(NUMBERED);
+    const num = m ? m[1].replace(/\s/g, "").replace(/,/g, ".").replace(/[lI]/g, "1").replace(/O/g, "0") : null;
+    const rest = ` ${V.norm(m ? m[2] : raw).replace(/^(?:brief |short )?description of /, "")} `;
+    const hit = V.SMF_HEADINGS.filter(([w]) => rest.startsWith(` ${w} `)).sort((a, b) => b[0].length - a[0].length)[0];
+    if (!hit) return null;
+    const extra = V.tokens(rest).length - V.tokens(hit[0]).length;
+    if (num ? extra > 8 || !hit[3].includes(parseInt(num, 10)) : extra > 3 || /[\d:]/.test(raw) || !/^[A-Z]/.test(raw) || !(extra === 0 || raw === raw.toUpperCase())) return null;
+    return { title: num ? `${num} ${hit[1]}` : hit[1], role: hit[2] };
+  }
+
+  // A Site Master File: its title somewhere plus at least two different
+  // chapter headings. Returns line -> { title, role } for every line under a
+  // heading (in reading order across pages), or null for any other document.
+  function smfOutline(pages) {
+    let titled = false;
+    let sec = null;
+    const chapters = new Set();
+    const map = new Map();
+    for (const p of pages) for (const line of p.lines) {
+      if (V.hasPhrase(line.text, "site master file") || V.hasPhrase(line.text, "smf")) titled = true;
+      const head = line.label ? null : smfHeading(line.text);
+      if (head) { sec = head; if (!head.appendix) chapters.add(head.role + head.title.replace(/^[\d.]+ /, "")); }
+      if (sec) map.set(line, sec);
+    }
+    return titled && chapters.size >= 2 ? map : null;
+  }
+
+  // A page's lines in runs under one heading each (lines before any heading are left out).
+  function sectionRuns(page, smf) {
+    const runs = [];
+    for (const line of page.lines) {
+      const sec = smf.get(line);
+      if (!sec) continue;
+      if (!runs.length || runs[runs.length - 1].sec !== sec) runs.push({ sec, lines: [] });
+      runs[runs.length - 1].lines.push(line);
+    }
+    return runs;
+  }
+
+  const sourceOf = (page, text, sec) => (sec ? { page, text: clip(text), section: sec.title } : { page, text: clip(text) });
+  const anyWord = (n, words) => words.some((w) => V.hasPhrase(n, w));
+
+  // Authorities a line names (dataset labels and vocabulary names), leaving
+  // out citations of a standard and other regulators called "FDA".
+  function namedAuthorities(text, DATA) {
+    const otherFda = anyWord(text, V.OTHER_FDA_WORDS);
+    return (DATA.authorities || []).filter((a) => [a.label].concat(own(V.MARKET_WORDS, a.key) ? V.MARKET_WORDS[a.key] : [])
+      .some((w) => !V.CITATION_WORDS.includes(w) && !(w === "fda" && otherFda) && V.hasPhrase(text, w)));
+  }
+
+  const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?";
+  const DATE = new RegExp(`\\b(?:\\d{1,2}[./-]\\d{1,2}[./-](?:19|20)\\d{2}|(?:19|20)\\d{2}-\\d{1,2}-\\d{1,2}|(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?${MONTH},?\\s+(?:19|20)\\d{2}|(?:19|20)\\d{2})\\b`, "i");
+  const HELD_NOTES = {
+    us_fda: "US FDA issues no GMP certificate: an inspection outcome such as NAI or VAI is read as inspected.",
+    who_gmp: "WHO-GMP certificates are issued by the national regulator under the WHO certification scheme (in India, CDSCO or the state), not by WHO.",
+  };
+
+  // Section 1 (GMP inspections and certificates, with Appendix 3) says which
+  // standards the site holds today; section 4.1 may name the markets each
+  // building serves. Every other mention of an authority is left alone.
+  function fromSmf(pages, smf, DATA) {
+    const out = [];
+    const held = [];
+    const noted = new Set();
+    const note = (key, display, source) => {
+      if (noted.has(key)) return;
+      noted.add(key);
+      out.push({ target: { kind: "note" }, value: key, display, source, confidence: "low", reason: "authority name", converted: null });
+    };
+    for (const p of pages) for (const line of p.lines) {
+      const sec = smf.get(line);
+      if (!sec || (sec.role !== "general" && sec.role !== "premises")) continue;
+      const n = V.norm(line.text);
+      if (V.hasPhrase(n, "site master file") || V.hasPhrase(n, "smf")) continue; // the file's own header: "SMF per PIC/S PE 008-4"
+      const general = sec.role === "general";
+      if (!general && !anyWord(n, V.MARKET_SERVED_WORDS)) continue;
+      const source = sourceOf(p.index, line.text, sec);
+      for (const a of namedAuthorities(line.text, DATA)) {
+        if (a.covered === false) {
+          note(`none:${a.key}`, general
+            ? `${a.label} is named under “${sec.title}”, but this dataset has no ${a.label} data, so it isn't recorded as a standard the site meets (nor counted as any other).`
+            : `${a.label} is mentioned but not covered by this dataset, so it can't be checked.`, source);
+        } else if (!general) {
+          out.push({ target: { kind: "market" }, value: a.key, display: a.label, source, confidence: "low", reason: `market served, named under “${sec.title}”`, converted: null });
+        } else if (anyWord(n, V.ADVERSE_WORDS)) {
+          note(`adverse:${a.key}`, `${a.label} is named under “${sec.title}” with an adverse outcome, so it isn't offered as a standard the site meets.`, source);
+        } else {
+          const date = (line.text.match(DATE) || [""])[0];
+          held.push({
+            year: Number((date.match(/(?:19|20)\d{2}/) || [0])[0]),
+            c: { target: { kind: "held" }, value: a.key, display: date ? `${a.label} — ${date}` : a.label, source, confidence: "medium",
+              reason: [`inspection or certificate named under “${sec.title}”.`, own(HELD_NOTES, a.key) ? HELD_NOTES[a.key] : ""].join(" ").trim(), converted: null },
+          });
+        }
+      }
+    }
+    // Latest first: rows for one authority merge, and the first one's date is shown.
+    return out.concat(held.sort((x, y) => y.year - x.year).map((x) => x.c));
+  }
+
+  const pagesOf = (doc) => (doc && Array.isArray(doc.pages) ? doc.pages : []).filter((p) => p && Array.isArray(p.lines));
+  // In a Site Master File, room and facility values come only from chapter 4:
+  // elsewhere "Grade A" is a QC bench or a product, not a room.
+  const PARAM_ROLES = new Set(["premises", "hvac", "water", "utilities", "equipment"]);
+
   const ruleExtractor = {
     id: "rules",
     label: "Built-in rules",
     run(doc, { DATA }) {
       const ctx = { DATA, rooms: V.roomPhrases(DATA), params: V.paramPhrases(DATA) };
       const out = [];
-      const usedByPage = new Map();
-      const pages = (doc && Array.isArray(doc.pages) ? doc.pages : []).filter((p) => p && Array.isArray(p.lines));
+      const used = new Set(); // lines already read as table cells
+      const pages = pagesOf(doc);
+      ctx.smf = smfOutline(pages);
       for (const page of pages) {
-        const used = new Set();
-        usedByPage.set(page.index, used);
         ctx.ocr = page.source === "ocr";
-        fromTables(page, ctx, out, used);
-        fromFreeText(page, ctx, out, used);
+        const runs = ctx.smf ? sectionRuns(page, ctx.smf).filter((r) => PARAM_ROLES.has(r.sec.role)) : [{ lines: page.lines }];
+        for (const r of runs) {
+          const part = { index: page.index, source: page.source, lines: r.lines };
+          const from = out.length;
+          fromTables(part, ctx, out, used);
+          fromFreeText(part, ctx, out, used);
+          if (r.sec) out.slice(from).forEach((c) => { c.source.section = r.sec.title; });
+        }
       }
       addRooms(ctx, out);
-      facilityLevel(pages, ctx, out, usedByPage);
+      facilityLevel(pages, ctx, out, used);
       return out;
     },
   };
 
+  const smfExtractor = {
+    id: "smf",
+    label: "Site Master File",
+    run(doc, { DATA }) {
+      const pages = pagesOf(doc);
+      const smf = smfOutline(pages);
+      return smf ? fromSmf(pages, smf, DATA) : [];
+    },
+  };
+
   // The AI slot: later extractors are added here and run the same way.
-  const extractors = [ruleExtractor];
+  const extractors = [ruleExtractor, smfExtractor];
   const runAll = (doc, ctx) => extractors.flatMap((e) => e.run(doc, ctx));
 
   // ------------------------------------------------------------ resolve
@@ -496,7 +645,7 @@
       case "param": return t.scope === "facility" ? `param:facility:${t.paramId}` : `param:room:${t.roomId}:${t.paramId}`;
       case "room": return `room:${t.roomId}`;
       case "category": case "devStage": return t.kind;
-      default: return null; // market/form/note are keyed with their value
+      default: return null; // market/held/form/note are keyed with their value
     }
   }
   const candKey = (c, i) => keyOf(c.target) || (c.target.kind === "note" ? `note:${i}` : `${c.target.kind}:${c.value}`);
@@ -513,12 +662,13 @@
         if (typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x === null || x === undefined || x === "")) return null;
         return v;
       }
-      default: return null; // forms, markets and rooms are added, never replaced
+      default: return null; // forms, markets, held standards and rooms are added, never replaced
     }
   }
   function isSame(state, t, value) {
     if (t.kind === "form") return (state.specificForms || []).includes(value);
     if (t.kind === "market") return (state.targetMarkets || []).includes(value);
+    if (t.kind === "held") return (state.currentCompliance || []).includes(value);
     if (t.kind === "room") return (state.selectedRooms || []).includes(value);
     const cur = currentOf(state, t);
     return cur !== null && same(cur, value);
@@ -563,14 +713,14 @@
         items.push({ key, target, options, confidence: options.reduce((a, o) => worse(a, o.confidence), "high"), sources: options.flatMap((o) => o.sources), conflict: true, same: false, replaces: cur !== null ? curDisplay : null, checked: false });
       }
     }
-    // Facility first (category, stage, forms, markets, facility values), then rooms in dataset order.
+    // Facility first (category, stage, forms, markets, held standards, facility values), then rooms in dataset order.
     const roomOrder = new Map((DATA.rooms || []).map((r, i) => [r.id, i]));
     const rank = (it) => {
       const t = it.target;
-      const base = { note: 0, category: 1, devStage: 2, form: 3, market: 4 }[t.kind];
+      const base = { note: 0, category: 1, devStage: 2, form: 3, market: 4, held: 5 }[t.kind];
       if (base !== undefined) return [base, 0, 0];
-      if (t.kind === "param" && t.scope === "facility") return [5, 0, 0];
-      return [6, roomOrder.has(t.roomId) ? roomOrder.get(t.roomId) : 9999, t.kind === "room" ? 0 : 1];
+      if (t.kind === "param" && t.scope === "facility") return [6, 0, 0];
+      return [7, roomOrder.has(t.roomId) ? roomOrder.get(t.roomId) : 9999, t.kind === "room" ? 0 : 1];
     };
     return items.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
   }
@@ -608,6 +758,15 @@
       const ok = !!a && a.covered !== false;
       if (ok && !next.targetMarkets.includes(m.value)) next.targetMarkets.push(m.value);
       done(m, ok);
+    }
+    if (!Array.isArray(next.currentCompliance)) next.currentCompliance = [];
+    for (const c of of("held")) {
+      const a = own(DATA.authorityByKey, c.value) ? DATA.authorityByKey[c.value] : null;
+      const ok = !!a && a.covered !== false;
+      // As the Step 1 card: authorities sharing data (EU-GMP, PIC/S) are held together.
+      const keys = ok ? DATA.authorities.filter((x) => x.covered !== false && (x.data_key || x.key) === (a.data_key || a.key)).map((x) => x.key) : [];
+      for (const k of keys) if (!next.currentCompliance.includes(k)) next.currentCompliance.push(k);
+      done(c, ok);
     }
     ProjectState.ensurePrimary(next);
     const selectRoom = (id) => {

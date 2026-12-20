@@ -160,6 +160,23 @@ test("review: each room group is a named group; each checkbox is described by it
   assert.match(text(find(area, (n) => n.tag === "label")), /High confidence/, "confidence is part of the label");
 });
 
+test("review of a Site Master File: rows grouped under its headings in page order, room values name their room, Fill stays last", () => {
+  const sec = (page, t, section) => ({ page, text: t, section });
+  const smfItems = [
+    { key: "category", target: { kind: "category" }, value: "sterile", display: "Sterile", confidence: "medium", reason: "category named", sources: [src(1, "Sterile injectables plant")], conflict: false, same: false, replaces: null, checked: false },
+    { key: "market:eu_gmp", target: { kind: "market" }, value: "eu_gmp", display: "EU-GMP", confidence: "low", reason: "market served", sources: [sec(4, "for EU GMP markets", "4.1 Premises")], conflict: false, same: false, replaces: null, checked: false },
+    { key: "held:us_fda", target: { kind: "held" }, value: "us_fda", display: "US FDA — 14 March 2023", confidence: "medium", reason: "inspection named", sources: [sec(2, "USFDA 2023 NAI", "1 General information")], conflict: false, same: false, replaces: null, checked: false },
+    { key: "param:room:Z-29:DIM-001", target: { kind: "param", scope: "room", roomId: "Z-29", paramId: "DIM-001" }, value: 120, display: "120 m²", confidence: "high", reason: "table column", sources: [sec(4, "Aseptic Filling | 120", "4.1.1 HVAC")], conflict: false, same: false, replaces: null, checked: true },
+  ];
+  const r = IntakeView.review(h, { items: smfItems, fileName: "SMF.pdf", labels: LABELS, onApply: () => {}, onDiscard: () => {} });
+  assert.deepEqual(all(r, cls("intake-group")).map((g) => text(find(g, (n) => n.tag === "h4"))), ["Facility", "1 General information", "4.1 Premises", "4.1.1 HVAC"]);
+  const labels = all(r, (n) => n.tag === "label").map(text);
+  assert.ok(labels.some((l) => /^Standard met today: US FDA — 14 March 2023/.test(l)), labels.join(" | "));
+  assert.ok(labels.some((l) => /^Room Net Area \(Aseptic Filling Suite\): 120 m²/.test(l)), "room named when not grouped by room");
+  const last = r.children[r.children.length - 1];
+  assert.ok(cls("intake-apply")(last) && /^Fill the selected/.test(text(last.children[0])), "Fill is the last thing in the panel");
+});
+
 test("progress: updates in place (same nodes, so focus on Cancel survives) and announces only changes worth hearing", () => {
   const p = IntakeView.progress(h, { name: "big.pdf", page: 1, pages: 50, source: "text", onCancel: () => {} });
   const bar = find(p, (n) => n.tag === "progress");

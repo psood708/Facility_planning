@@ -334,6 +334,30 @@ test("non-string market entries are errors, never silently dropped; long bad val
   assert.ok(msg.length < 200, `error message is ${msg.length} chars`);
 });
 
+// ---------------------------------------------------------------- standards held today
+
+test("currentCompliance: covered authorities round-trip; older saves without it load with none", () => {
+  const r = ps.validateInputs({ ...validInputs(), currentCompliance: ["us_fda", "eu_gmp", "pics"] }, DATA);
+  assert.equal(r.ok, true, r.errors && r.errors.join("\n"));
+  assert.deepEqual(r.inputs.currentCompliance, ["us_fda", "eu_gmp", "pics"]);
+  const old = validInputs();
+  delete old.currentCompliance;
+  assert.deepEqual(ps.validateInputs(old, DATA).inputs.currentCompliance, []);
+  assert.deepEqual(ps.defaultState().currentCompliance, []);
+});
+
+test("currentCompliance: unknown, duplicate, non-list and prototype values are rejected; uncovered ones dropped", () => {
+  assert.match(errorsFor({ ...validInputs(), currentCompliance: ["mars"] }), /currentCompliance.*mars/);
+  assert.match(errorsFor({ ...validInputs(), currentCompliance: ["__proto__"] }), /currentCompliance/);
+  assert.match(errorsFor({ ...validInputs(), currentCompliance: ["us_fda", "us_fda"] }), /duplicate/);
+  assert.match(errorsFor({ ...validInputs(), currentCompliance: "us_fda" }), /currentCompliance: expected a list/);
+  assert.match(errorsFor({ ...validInputs(), currentCompliance: [{ k: 1 }] }), /currentCompliance/);
+  assert.match(errorsFor(JSON.parse(JSON.stringify(validInputs()).replace('"currentCompliance":[]', '"currentCompliance":{"__proto__":1}'))), /forbidden key/);
+  const r = ps.validateInputs({ ...validInputs(), currentCompliance: ["uk_mhra", "who_gmp"] }, DATA);
+  assert.equal(r.ok, true, r.errors && r.errors.join("\n"));
+  assert.deepEqual(r.inputs.currentCompliance, ["who_gmp"], "no data for UK MHRA: dropped, not mapped to anything");
+});
+
 // PDF intake needs the same select options as the Step 3 form, so they live here.
 test("optionsFor: overrides first, otherwise unit_options split on ' / '", () => {
   assert.deepEqual(ps.optionsFor(DATA.paramById["HVAC-001"]), ["Unclassified/CNC", "Grade D (ISO 8)", "Grade C (ISO 7)", "Grade B", "Grade A (ISO 5)"]);
