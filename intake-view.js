@@ -32,14 +32,14 @@
     else node.attrs[k] = v;
   };
   const CONF = { high: ["●●●", "High confidence"], medium: ["●●○", "Medium confidence"], low: ["●○○", "Low confidence"] };
-  const FIELD = { category: "Dosage form category", form: "Specific form", devStage: "Development stage", market: "Target market", room: "Add this room" };
+  const FIELD = { category: "Dosage form category", form: "Specific form", devStage: "Development stage", market: "Target market", held: "Standard met today", room: "Add this room" };
 
   function uploadPanel(h, { onFile, error }) {
     const head = nextId("head");
     const input = nextId("file");
     return h("section", { class: "intake-panel", "aria-labelledby": head }, [
       h("h3", { id: head }, "Fill from a document (optional)"),
-      h("p", { class: "intake-lede" }, "Pick a PDF that describes the facility — a room data sheet, specification, scan or layout drawing. It is read on this computer and never uploaded. You review every value before anything is filled."),
+      h("p", { class: "intake-lede" }, "Pick a PDF that describes the facility — a Site Master File, room data sheet, specification, scan or layout drawing. It is read on this computer and never uploaded. You review every value before anything is filled."),
       h("div", { class: "field-block" }, [
         h("label", { for: input }, "Choose a PDF"),
         h("input", {
@@ -88,7 +88,9 @@
     return node;
   }
 
-  const fieldName = (t, labels) => (t.kind === "param" ? labels.param(t.paramId) : FIELD[t.kind] || t.kind);
+  // Under a Site Master File heading a room's values aren't grouped by room, so the room is named.
+  const fieldName = (t, labels, withRoom) => (t.kind === "param" ? labels.param(t.paramId) + (withRoom && t.roomId ? ` (${labels.room(t.roomId)})` : "") : FIELD[t.kind] || t.kind);
+  const sectionOf = (i) => (i.sources && i.sources[0] && i.sources[0].section) || null;
   const conf = (h, level) => h("span", { class: "intake-conf conf-" + level }, [h("span", { "aria-hidden": "true" }, CONF[level][0] + " "), CONF[level][1]]);
   const sourceLine = (h, sources, idBase) => (sources || []).slice(0, 2).map((s, k) => h("p", { class: "intake-source", id: idBase ? `${idBase}-src${k}` : null }, `p.${s.page}: ${s.text}`));
 
@@ -98,6 +100,7 @@
     const notes = list.filter((i) => i.note);
     const same = list.filter((i) => !i.note && i.same);
     const offered = list.filter((i) => !i.note && !i.same);
+    const bySection = offered.some(sectionOf);
     if (!offered.length) {
       return h("section", { class: "intake-panel", "aria-labelledby": head }, [
         h("h3", { id: head, tabindex: "-1" }, "Review what was found"),
@@ -142,7 +145,7 @@
           h("label", { for: skip }, "Don't fill"),
         ]));
         return h("fieldset", { class: "intake-conflict" }, [
-          h("legend", {}, `${fieldName(i.target, labels)}: different values found — choose one`),
+          h("legend", {}, `${fieldName(i.target, labels, bySection)}: different values found — choose one`),
           i.replaces ? h("p", { class: "intake-meta" }, `Replaces ${i.replaces}`) : null,
           ...opts,
         ]);
@@ -157,22 +160,27 @@
       });
       boxes.set(i.key, box);
       return h("li", { class: "intake-row" + (i.replaces ? " intake-replaces" : "") }, [
-        h("div", { class: "intake-check" }, [box, h("label", { for: id }, [`${fieldName(i.target, labels)}: ${i.display} `, conf(h, i.confidence)])]),
+        h("div", { class: "intake-check" }, [box, h("label", { for: id }, [`${fieldName(i.target, labels, bySection)}: ${i.display} `, conf(h, i.confidence)])]),
         meta ? h("p", { class: "intake-meta", id: id + "-meta" }, meta) : null,
         ...sources,
       ]);
     };
 
-    // Facility first, then one group per room (in the order resolve() gave).
+    // A Site Master File: one group per heading, in page order (rows from
+    // before any heading under Facility). Otherwise Facility first, then one
+    // group per room (in the order resolve() gave).
     const groups = [];
-    const facility = offered.filter((i) => !(i.target.roomId));
-    if (facility.length) groups.push({ title: "Facility", items: facility });
-    const byRoom = new Map();
-    offered.filter((i) => i.target.roomId).forEach((i) => {
-      if (!byRoom.has(i.target.roomId)) byRoom.set(i.target.roomId, []);
-      byRoom.get(i.target.roomId).push(i);
-    });
-    byRoom.forEach((its, roomId) => groups.push({ title: labels.room(roomId), items: its }));
+    const groupBy = (its, keyOf) => { const m = new Map(); its.forEach((i) => { const k = keyOf(i); if (!m.has(k)) m.set(k, []); m.get(k).push(i); }); return m; };
+    if (bySection) {
+      const firstPage = (its) => Math.min(...its.map((i) => (sectionOf(i) ? i.sources[0].page : 0)));
+      [...groupBy(offered, (i) => sectionOf(i) || "Facility")]
+        .sort((a, b) => firstPage(a[1]) - firstPage(b[1]) || a[0].localeCompare(b[0], "en", { numeric: true }))
+        .forEach(([title, its]) => groups.push({ title, items: its }));
+    } else {
+      const facility = offered.filter((i) => !(i.target.roomId));
+      if (facility.length) groups.push({ title: "Facility", items: facility });
+      groupBy(offered.filter((i) => i.target.roomId), (i) => i.target.roomId).forEach((its, roomId) => groups.push({ title: labels.room(roomId), items: its }));
+    }
 
     const setAll = (fn) => {
       offered.filter((i) => !i.conflict).forEach((i) => {
