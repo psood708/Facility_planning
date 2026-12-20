@@ -311,7 +311,7 @@ main { flex: 1 0 auto; padding-bottom: var(--space-6); }
 /* Default <button> is the primary action. Variants: .secondary, .danger,
  * .small, .link-button. Targets: ≥ 24×24 everywhere (WCAG 2.5.8), 40px tall by
  * default and 44px for primary actions on touch-width screens. */
-button {
+button, .file-button {
   font-family: inherit;
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
@@ -326,7 +326,7 @@ button {
   touch-action: manipulation;
 }
 button:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
-button:active { transform: translateY(1px); }
+button:active, .file-button:active { transform: translateY(1px); }
 /* Disabled: still readable (no opacity fade), clearly inert. */
 button:disabled, button:disabled:hover, button.secondary:disabled, button.secondary:disabled:hover {
   background: var(--neutral-bg);
@@ -336,8 +336,11 @@ button:disabled, button:disabled:hover, button.secondary:disabled, button.second
   transform: none;
 }
 
-button.secondary { background: var(--panel); color: var(--accent-dark); border-color: var(--border-strong); }
-button.secondary:hover { background: var(--accent-soft); border-color: var(--accent-dark); }
+button.secondary, .file-button { background: var(--panel); color: var(--accent-dark); border-color: var(--border-strong); }
+button.secondary:hover, .file-button:hover { background: var(--accent-soft); border-color: var(--accent-dark); }
+/* A <label> for a visually hidden file input, styled as a secondary button. */
+.file-button { display: inline-flex; align-items: center; }
+.file-button:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 button.danger { background: var(--critical); border-color: var(--critical); color: #fff; }
 button.danger:hover { background: var(--critical-ink); border-color: var(--critical-ink); }
 button.small { min-height: 32px; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
@@ -358,7 +361,7 @@ button.link-button {
 button.link-button:hover { background: none; text-decoration-thickness: 2px; }
 
 @media (max-width: 640px) {
-  button { min-height: 44px; }
+  button, .file-button { min-height: 44px; }
   button.small { min-height: 36px; }
   button.link-button { min-height: 24px; }
 }
@@ -760,20 +763,26 @@ table.results-table td { font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- PDF intake (fill from a document) */
 .intake-host { margin: 0 0 var(--space-5); }
-.intake-panel { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: var(--space-4); background: var(--neutral-bg); }
+.intake-panel { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+/* A file dragged over the upload panel: dashed accent edge, only while dragging. */
+.intake-panel.is-dragover { border-style: dashed; border-color: var(--accent); background: var(--accent-soft); }
 .intake-panel h3 { margin: 0 0 var(--space-2); }
-.intake-panel h3:focus { outline: 3px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
 .intake-lede, .intake-meta, .intake-progress-text { color: var(--ink-soft); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
 .intake-progress { width: 100%; max-width: 420px; height: 12px; display: block; margin: 0 0 var(--space-2); }
-.intake-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.intake-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) 0; }
+.intake-actions > .intake-meta { margin: 0; }
 .intake-group { margin: var(--space-4) 0 0; }
 .intake-group h4 { margin: 0 0 var(--space-2); }
 .intake-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .intake-row { padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .intake-check { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
-.intake-check label { font-weight: var(--weight-bold); }
-.intake-conf { font-size: var(--text-sm); color: var(--ink-soft); white-space: nowrap; }
-.intake-conf.conf-high { color: var(--aligned); }
+.intake-check label { font-weight: var(--weight-regular); }
+.intake-value { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
+/* Ledger: from 720px the value has its own column. */
+@media (min-width: 720px) {
+  .intake-check label { flex: 1; display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--space-3); }
+}
+.intake-conf { font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--ink-soft); white-space: nowrap; }
 .intake-source { margin: 2px 0 0 28px; font-size: var(--text-sm); color: var(--ink-soft); overflow-wrap: anywhere; }
 .intake-row .intake-meta { margin: 2px 0 0 28px; }
 .intake-replaces .intake-meta { color: var(--ink); }

@@ -48,6 +48,27 @@ test("upload panel: a labelled PDF file input and the privacy promise", () => {
   assert.equal(find(withError, (n) => n.attrs.role === "alert").children.join(""), "This isn't a PDF.");
 });
 
+test("upload panel: the Site Master File entry point; a dropped file is read like a chosen one", () => {
+  const got = [];
+  const p = IntakeView.uploadPanel(h, { onFile: (f) => got.push(f) });
+  assert.match(text(find(p, (n) => n.tag === "h3")), /Site Master File/);
+  assert.equal(find(find(p, cls("file-button")), (n) => n.tag === "input").attrs.type, "file", "the input sits inside its button-styled label");
+  const on = new Set();
+  const ev = (extra) => ({ preventDefault() {}, currentTarget: { classList: { toggle: (c, v) => (v ? on.add(c) : on.delete(c)) } }, ...extra });
+  p.attrs.ondragenter(ev());
+  p.attrs.ondragenter(ev()); // crossing into a child
+  p.attrs.ondragleave(ev()); // ...and out of the panel's own box
+  assert.ok(on.has("is-dragover"), "still highlighted while over a child");
+  p.attrs.ondragleave(ev());
+  assert.ok(!on.has("is-dragover"), "highlight goes when the file leaves the panel");
+  p.attrs.ondragenter(ev());
+  p.attrs.ondrop(ev({ dataTransfer: { files: ["plant.pdf"] } }));
+  assert.deepEqual(got, ["plant.pdf"]);
+  assert.ok(!on.has("is-dragover"));
+  p.attrs.ondrop(ev({ dataTransfer: { files: [] } }));
+  assert.deepEqual(got, ["plant.pdf"], "a drop without a file does nothing");
+});
+
 test("progress: page count in words, a live status line and Cancel", () => {
   let cancelled = false;
   const p = IntakeView.progress(h, { name: "Plant2.pdf", page: 3, pages: 8, source: "ocr", onCancel: () => { cancelled = true; } });
@@ -74,12 +95,16 @@ test("review: grouped by facility, then room; every checkbox labelled with field
 
 test("review: confidence in words, conversion and replacement disclosed, source as text", () => {
   const r = review();
+  assert.match(text(find(r, cls("intake-lede"))), /Ticked = high confidence/);
   const area = all(r, cls("intake-row")).find((x) => /Room Net Area/.test(text(x)));
-  assert.match(text(area), /High/);
-  assert.match(text(area), /from 1,292 sq ft/);
+  assert.doesNotMatch(text(area), /confidence/, "high confidence is what the tick says");
+  const market = all(r, cls("intake-row")).find((x) => /Target market/.test(text(x)));
+  assert.match(text(market), /Medium confidence/);
   assert.match(text(area), /Replaces 100 m²/);
-  assert.match(text(area), /p\.3/);
-  assert.ok(all(area, (n) => n.children.includes('p.3: <img src=x onerror="alert(1)"> Filling 1,292')).length, "document text stays text");
+  const prov = all(area, cls("intake-source"));
+  assert.equal(prov.length, 1, "reason and source are one provenance line");
+  assert.match(text(prov[0]), /^p\.3 · table column “Area \(sq ft\)” · converted from 1,292 sq ft\s+·\s+</);
+  assert.ok(all(area, (n) => n.children.includes('<img src=x onerror="alert(1)"> Filling 1,292')).length, "document text stays text");
   assert.deepEqual(all(r, (n) => n.attrs.title !== undefined), [], "no title tooltips");
 });
 
@@ -157,7 +182,8 @@ test("review: each room group is a named group; each checkbox is described by it
   const ids = (box.attrs["aria-describedby"] || "").split(" ").filter(Boolean);
   assert.ok(ids.length >= 2);
   for (const id of ids) assert.ok(find(area, (n) => n.attrs.id === id), id);
-  assert.match(text(find(area, (n) => n.tag === "label")), /High confidence/, "confidence is part of the label");
+  const market = all(r, cls("intake-row")).find((x) => /Target market/.test(text(x)));
+  assert.match(text(find(market, (n) => n.tag === "label")), /Medium confidence/, "confidence is part of the label");
 });
 
 test("review of a Site Master File: rows grouped under its headings in page order, room values name their room, Fill stays last", () => {
@@ -171,8 +197,8 @@ test("review of a Site Master File: rows grouped under its headings in page orde
   const r = IntakeView.review(h, { items: smfItems, fileName: "SMF.pdf", labels: LABELS, onApply: () => {}, onDiscard: () => {} });
   assert.deepEqual(all(r, cls("intake-group")).map((g) => text(find(g, (n) => n.tag === "h4"))), ["Facility", "1 General information", "4.1 Premises", "4.1.1 HVAC"]);
   const labels = all(r, (n) => n.tag === "label").map(text);
-  assert.ok(labels.some((l) => /^Standard met today: US FDA — 14 March 2023/.test(l)), labels.join(" | "));
-  assert.ok(labels.some((l) => /^Room Net Area \(Aseptic Filling Suite\): 120 m²/.test(l)), "room named when not grouped by room");
+  assert.ok(labels.some((l) => /^Standard met today:\s+US FDA — 14 March 2023/.test(l)), labels.join(" | "));
+  assert.ok(labels.some((l) => /^Room Net Area \(Aseptic Filling Suite\):\s+120 m²/.test(l)), "room named when not grouped by room");
   const last = r.children[r.children.length - 1];
   assert.ok(cls("intake-apply")(last) && /^Fill the selected/.test(text(last.children[0])), "Fill is the last thing in the panel");
 });
