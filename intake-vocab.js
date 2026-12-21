@@ -1,6 +1,6 @@
 /* PDF intake — vocabulary. Every word that maps document text to the dataset:
- * categories, forms, authorities, rooms, parameter headers, cleanroom grades
- * and units. One editable place for the domain expert's wording.
+ * categories, forms, authorities, rooms, parameter headers, cleanroom grades,
+ * units and Site Master File headings. One editable place for the domain expert's wording.
  *
  * Kept out of data/ on purpose: data files are content-hashed into the
  * manifest, and changing them marks every saved project's results stale.
@@ -72,6 +72,50 @@
     sahpra: ["sahpra"],
     sfda: ["sfda", "saudi fda"],
   });
+
+  // Names of a standard's text, not of an authority: citing them in a Site
+  // Master File isn't an inspection or certificate.
+  const CITATION_WORDS = Object.freeze(["cgmp", "21 cfr", "annex 1", "eudralex", "who trs", "who technical report"]);
+  // A bare "FDA" next to these is another regulator (India's state FDAs, Saudi FDA), not US FDA.
+  const OTHER_FDA_WORDS = Object.freeze(["saudi", "state", "maharashtra", "gujarat", "goa", "telangana", "karnataka", "himachal", "sikkim", "uttarakhand", "fdca", "commissioner"]);
+  // An inspection outcome that means the standard is not held.
+  const ADVERSE_WORDS = Object.freeze(["oai", "warning letter", "import alert", "non compliance", "noncompliance", "not compliant", "suspended", "withdrawn", "revoked", "refused", "expired"]);
+  // A premises line naming the markets a building serves.
+  const MARKET_SERVED_WORDS = Object.freeze(["market", "markets", "export", "exports", "exported", "destined", "supplied", "supplies"]);
+
+  // Site Master File chapter headings: [wording, title shown, what the chapter
+  // holds, chapter numbers it may carry]. PIC/S PE 008-4 (= EU, WHO TRS 961
+  // Annex 14, NMPA) numbers them 1–9; India's GSR 922(E) Appendix-I words and
+  // numbers them differently (Personnel 2, Premises 3, …), so wording decides.
+  // A wording may run on ("General information on the manufacturer").
+  const SMF_HEADINGS = Object.freeze([
+    ["general information", "General information", "general", [1]],
+    ["quality management", "Quality management system", "other", [2]],
+    ["personnel", "Personnel", "other", [2, 3]],
+    ["premises and equipment", "Premises and equipment", "premises", [4]],
+    ["premises", "Premises", "premises", [3, 4]],
+    ["heating ventilation and air conditioning", "HVAC", "hvac", [3, 4]],
+    ["hvac", "HVAC", "hvac", [3, 4]],
+    ["ventilation", "HVAC", "hvac", [3, 4]],
+    ["air handling", "HVAC", "hvac", [3, 4]],
+    ["water", "Water", "water", [3, 4]],
+    ["other relevant utilities", "Other utilities", "utilities", [3, 4]],
+    ["other utilities", "Other utilities", "utilities", [3, 4]],
+    ["utilities", "Other utilities", "utilities", [3, 4]],
+    ["equipment", "Equipment", "equipment", [4]],
+    ["sanitation", "Sanitation", "other", [5]],
+    ["documentation", "Documentation", "other", [5, 6]],
+    ["production", "Production", "other", [6, 7]],
+    ["quality control", "Quality control", "other", [7, 8]],
+    ["loan licence", "Loan licence manufacture", "other", [9]],
+    ["distribution complaints", "Distribution, complaints and recalls", "other", [8, 10]],
+    ["self inspection", "Self-inspection", "other", [9, 11]],
+    ["self inspections", "Self-inspection", "other", [9, 11]],
+    ["export of drugs", "Export of drugs", "other", [12]],
+  ]);
+  // Appendices that belong with a chapter (PIC/S numbering): 3 GMP
+  // certificates, 6 layouts, 7 water schematics, 8 equipment list.
+  const SMF_APPENDIX_ROLES = Object.freeze({ 3: "general", 6: "premises", 7: "water", 8: "equipment" });
 
   // Development stage words -> DEV_STAGES value.
   const DEV_STAGE_WORDS = Object.freeze({ "pilot plant": "Pilot Plant", "r d lab": "R&D Lab", "research and development lab": "R&D Lab" });
@@ -184,6 +228,7 @@
     norm, tokens, hasPhrase,
     CATEGORY_WORDS, FORM_WORDS, MARKET_WORDS, DEV_STAGE_WORDS, ROOM_EXTRAS, ROLE_WORDS, PARAM_HEADERS,
     UNITS, UNIT_FAMILY, UNIT_PARAM, GRADES, BOOLEAN_WORDS,
+    CITATION_WORDS, OTHER_FDA_WORDS, ADVERSE_WORDS, MARKET_SERVED_WORDS, SMF_HEADINGS, SMF_APPENDIX_ROLES,
     roomPhrases, paramPhrases, formPhrases,
   };
 });

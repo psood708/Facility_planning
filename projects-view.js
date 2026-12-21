@@ -67,7 +67,7 @@
       const target = open ? confirmButton : deleteButton;
       if (target.focus) target.focus();
     };
-    const deleteButton = h("button", { type: "button", class: "secondary small", onclick: () => toggleConfirm(true) }, ["Delete", forName(h, p.name)]);
+    const deleteButton = h("button", { type: "button", class: "link-button", onclick: () => toggleConfirm(true) }, ["Delete", forName(h, p.name)]);
     const confirmButton = h("button", { type: "button", class: "danger small", onclick: () => onDelete(p) }, "Delete permanently");
     const confirmBox = h("span", { class: "confirm-delete", role: "group", "aria-label": `Confirm deleting “${p.name}”`, hidden: "hidden" }, [
       h("span", { class: "confirm-text" }, "This can't be undone."),
@@ -267,13 +267,21 @@
   // {value, text}); false is an answer, so it counts.
   const isFilled = (v) => (v !== null && typeof v === "object" ? Object.values(v).some(isFilled) : v !== null && v !== undefined && v !== "");
 
+  // Step 3 room panels: on arrival only the first is open; a re-render (Save
+  // re-renders the step) keeps whichever the planner had open. rendered: the
+  // <details data-room> panels on screen before the re-render.
+  function openRooms(rendered, roomIds) {
+    const before = Array.from(rendered || []);
+    return new Set(before.length ? before.filter((d) => d.open).map((d) => d.dataset.room) : roomIds.slice(0, 1));
+  }
+
   const selectionText = (selected, total) => `${selected} of ${total} rooms selected`;
   const filterText = (shown, total) => (shown ? `Showing ${shown} of ${total} rooms` : "No rooms match this filter");
 
   const wizard = {
     STEP_TITLES, STEP_COUNT, stepIssues, marketChoices, primaryChoices, errorSummaryTitle, errorSummary, fieldError,
     stepperStates, stepStateLabel, stepAnnouncement, nextLabel, fieldId, describedBy,
-    groupByStage, roomMatches, selectionText, filterText, isFilled,
+    groupByStage, roomMatches, selectionText, filterText, isFilled, openRooms,
   };
 
   return { formatDate, daysText, deletionNotice, listSummary, projectList, resultsNotice, snapshotSummary, wizard };

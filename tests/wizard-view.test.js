@@ -168,6 +168,17 @@ test("marketChoices: one choice per data source (EU-GMP / PIC/S together); autho
   assert.deepEqual(c.unavailable, ["UK MHRA"]);
 });
 
+test("standards held today: the same cards read state.currentCompliance (as Step 1 passes it); optional, never a Step 1 issue", () => {
+  const auths = AUTHS.concat([
+    { key: "eu_gmp", data_key: "eu_gmp_pics", label: "EU-GMP", covered: true },
+    { key: "pics", data_key: "eu_gmp_pics", label: "PIC/S", covered: true },
+  ]);
+  const st = makeState({ specificForms: ["Implant"], currentCompliance: ["pics"] });
+  const c = wv.marketChoices(auths, { targetMarkets: st.currentCompliance });
+  assert.deepEqual(c.choices.filter((x) => x.checked).map((x) => x.keys), [["eu_gmp", "pics"]]);
+  assert.deepEqual(wv.stepIssues(1, makeState({ specificForms: ["Implant"], currentCompliance: [] })), []);
+});
+
 test("primaryChoices: only covered target markets can be the primary authority", () => {
   const c = wv.primaryChoices(AUTHS, makeState({ targetMarkets: ["us_fda", "uk_mhra", "schedule_m"], primaryAuthority: "us_fda" }));
   assert.deepEqual(c.map((x) => [x.key, x.checked]), [["schedule_m", false], ["us_fda", true]]);
@@ -176,4 +187,13 @@ test("primaryChoices: only covered target markets can be the primary authority",
 test("isFilled: any entered part counts, false is an answer, blanks do not", () => {
   for (const v of [0, false, "x", { min: 5, max: null }, { value: false, text: "" }]) assert.equal(wv.isFilled(v), true, JSON.stringify(v));
   for (const v of [null, undefined, "", { min: null, max: null }, { value: null, text: "" }]) assert.equal(wv.isFilled(v), false, JSON.stringify(v));
+});
+
+test("openRooms: the first room opens on arrival; a re-render (e.g. Save) keeps the panels the planner opened", () => {
+  const panel = (room, open) => ({ open, dataset: { room } });
+  assert.deepEqual([...wv.openRooms([], ["Z-01", "Z-29"])], ["Z-01"]);
+  assert.deepEqual([...wv.openRooms([], [])], []);
+  const before = [panel("Z-01", false), panel("Z-29", true), panel("Z-30", true)];
+  assert.deepEqual([...wv.openRooms(before, ["Z-01", "Z-29", "Z-30"])].sort(), ["Z-29", "Z-30"]);
+  assert.deepEqual([...wv.openRooms([panel("Z-01", false)], ["Z-01", "Z-07"])], [], "all folded stays folded; a newly added room starts folded");
 });

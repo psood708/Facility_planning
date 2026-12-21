@@ -55,6 +55,7 @@ test("every gap has a concrete suggested change", () => {
         seen += 1;
         assert.match(r.text, ACTION, `${r.id}: ${r.text}`);
         assert.ok(r.text.length > 25, `${r.id}: "${r.text}" is too thin to act on`);
+        assert.doesNotMatch(r.text, /\bnull\b|\bundefined\b|(\d+(?:\.\d+)?)–\1\b/, `${r.id}: ${r.text}`);
         assert.ok(["mandatory", "recommended", "unclassified"].includes(r.obligation), `${r.id}: obligation ${r.obligation}`);
       }
     }
@@ -67,4 +68,42 @@ test("suggested changes name the combined EU authority the way the report does",
   const temp = engine.evaluateAll(DATA, s).recommendations.find((r) => /Temperature/.test(r.text));
   assert.ok(temp, "a temperature gap");
   assert.match(temp.text, /EU-GMP \/ PIC\/S/);
+});
+
+// ---------------------------------------------------------------- suggested change wording (seen in downloaded reports)
+
+const snap = require("../results-snapshot.js");
+const RM = require("../results-model.js");
+const recsFor = (category, room, values) =>
+  engine.evaluateAll(DATA, engine.reportState(DATA, makeState({ category, selectedRooms: [room], roomValues: { [room]: values } }))).recommendations;
+
+test("a range with one side blank reads in words, never 'null–25' or 'undefined–26'", () => {
+  const recs = recsFor("osd_production", "Z-24", { "HVAC-002": { min: null, max: 30 }, "HVAC-003": { min: 30, max: null } });
+  const temp = recs.find((r) => r.id === "THR-002-Z-24");
+  const rh = recs.find((r) => r.id === "THR-004-Z-24");
+  assert.match(temp.text, /from up to 30 to fall within 20–25 °C/);
+  assert.match(rh.text, /from at least 30 to fall within 45–65 % RH/);
+  const undef = recsFor("osd_production", "Z-24", { "HVAC-002": { max: 26 } }).find((r) => r.id === "THR-002-Z-24");
+  assert.match(undef.text, /from up to 26 /);
+  for (const r of recs.concat(undef)) assert.doesNotMatch(r.text, /null|undefined|NaN/, r.text);
+});
+
+test("strictest bounds that meet read 'to 20 ACH', not 'fall within 20–20'", () => {
+  // Non-sterile production: US FDA at least 20, PMDA 15–20.
+  const ach = recsFor("osd_production", "Z-01", { "HVAC-004": 10 }).find((r) => r.id === "THR-008-Z-01");
+  assert.match(ach.text, /from 10 to 20 ACH to satisfy/);
+  assert.doesNotMatch(ach.text, /20–20/);
+});
+
+test("a suggested change names every authority it satisfies, as the fix's 'Satisfies N of M' does", () => {
+  const labels = { market: (mk) => engine.reportLabel(DATA, mk), room: (id) => DATA.roomById[id].name, param: (id) => (DATA.paramById[id] || {}).name || id };
+  const s = engine.reportState(DATA, makeState({
+    category: "sterile", selectedRooms: ["Z-29", "Z-01"], facilityValues: { "UTIL-001": "Class 2" },
+    roomValues: { "Z-29": { "HVAC-004": 10, "HVAC-002": { min: 19, max: 30 }, "HVAC-003": { min: 20, max: 60 } }, "Z-01": { "HVAC-004": 10 } },
+  }));
+  const fixes = RM.build(snap.compact(engine.evaluateAll(DATA, s), s), labels).fixes.filter((f) => f.basis === "authority" && !f.id.startsWith("AREA-") && / to satisfy /.test(f.change));
+  assert.ok(fixes.length >= 4, fixes.map((f) => f.id).join());
+  for (const f of fixes) assert.ok(f.change.endsWith(` to satisfy ${engine.labelList(DATA, f.marketsFailing)}.`), `${f.id}: ${f.change} / ${f.marketsFailing}`);
+  const ach = fixes.find((f) => f.id === "THR-005-Z-29");
+  assert.match(ach.change, /to satisfy US FDA, NMPA \(China\), PMDA \(Japan\)\.$/, "US FDA's lower minimum is still failed, so it is named");
 });

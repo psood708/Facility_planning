@@ -5,10 +5,13 @@
  * and it carries its own Content-Security-Policy that forbids anything but
  * its inline styles.
  *
- *   buildReport({ model, project: { name }, facility: { category, forms, targets, primary },
- *                 meta: { dataDate, dataHash, engineVersion, generatedAt }, labels }) -> { filename, html }
- * Its words and order follow the results page (results redesign, Phase 1):
- * verdict per market first, then the fix list ranked by severity.
+ *   buildReport({ model, project: { name }, facility: { category, forms, targets, held, primary },
+ *                 meta: { dataDate, dataHash, engineVersion, generatedAt }, labels,
+ *                 held, headroom }) -> { filename, html }
+ * held: report keys the site meets today; headroom: FacilityEngine.headroom()
+ * rows (live only). Its words and order follow the results page: verdict per
+ * market, path to each market not held, the fix list, critical factors, room
+ * to expand.
  * Browser: window.ReportExport; Node: module.exports.
  */
 (function (root, factory) {
@@ -62,7 +65,10 @@
     caption { text-align: left; color: #5b6b7a; padding: 0 0 6px; }
     th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #dfe5ea; vertical-align: top; }
     th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.02em; color: #5b6b7a; }
-    .target { font-size: 12px; font-weight: 700; color: #095050; }
+    .cross { margin: 6px 0; }
+    .tier { font-size: 12px; font-weight: 600; color: #5b6b7a; margin-left: 8px; }
+    ul.factors { margin: 0 0 8px; padding-left: 22px; }
+    li.provision { margin: 0 0 6px; }
     ol.gaps { padding-left: 22px; margin: 0; }
     li.gap { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #eceff2; break-inside: avoid; }
     .gap-change { font-weight: 600; margin: 0 0 4px; }
@@ -92,12 +98,12 @@
       `<tbody>${rows}</tbody></table>`;
   }
 
-  function gapItem(f, labels) {
+  function gapItem(f, labels, cls = "gap") {
     const reach = f.basis === "authority"
       ? `Satisfies ${f.satisfies} of ${plural(f.of, "authority", "authorities")}`
       : "International standard only — misses it for";
     const names = (f.marketsFailing || []).map((mk) => (labels && labels.market ? labels.market(mk) : mk)).join(", ");
-    return `<li class="gap" data-id="${esc(f.id)}"><p class="gap-title">${esc(f.title || "")}</p><p class="gap-change">${esc(f.change || "")}</p><dl>` +
+    return `<li class="${cls}" data-id="${esc(f.id)}"><p class="gap-title">${esc(f.title || "")}</p><p class="gap-change">${esc(f.change || "")}</p><dl>` +
       `<dt>Requirement</dt><dd class="gap-requirement">${esc(f.label)} · ${esc(f.roomLabel)}</dd>` +
       `<dt>Label</dt><dd class="gap-label">${esc(f.labelText || "")}</dd>` +
       `<dt>Severity</dt><dd class="gap-severity">${esc(RM.severityWord(f.severity))}</dd>` +
@@ -106,13 +112,35 @@
       `</dl></li>`;
   }
 
-  // Verdict per market, in the screen's order and words, with completeness and the headline.
+  // Verdict per market, in the screen's order, groups and words.
   function verdicts(model) {
-    const items = (model.verdicts || []).map((v) => `<li class="verdict"><span class="verdict-place">${esc(v.place)}</span>` +
-      (v.target ? ` <span class="target">Your target</span>` : "") +
-      `<span class="verdict-word">${esc(v.word)}</span><span class="verdict-detail">${esc(v.detail)}</span></li>`).join("");
-    return `<ul class="verdicts">${items}</ul>` +
-      `<p class="completeness">${esc(RM.completenessText(model))}</p><p class="headline">${esc(RM.fixSummary(model))}</p>`;
+    const cross = RM.crossText(model);
+    return `<p class="headline">${esc(RM.fixSummary(model))}</p>` + (cross ? `<p class="cross">${esc(cross)}</p>` : "") +
+      `<p class="completeness">${esc(RM.completenessText(model))}</p>` +
+      RM.verdictGroups(model).map((g) => (g.title ? `<h3>${esc(g.title)}</h3>` : "") + `<ul class="verdicts">` +
+        g.verdicts.map((v) => `<li class="verdict"><span class="verdict-place">${esc(v.place)}</span>` +
+          `<span class="verdict-word">${esc(v.word)}</span><span class="verdict-detail">${esc(v.detail)}</span></li>`).join("") + `</ul>`).join("");
+  }
+
+  // One section per target market not held today (the screen's "Path to").
+  function paths(model, held, labels) {
+    if (!Array.isArray(held) || !held.length) return "";
+    return RM.upgradePath(model, held).map((p) => `<section><h2>${esc(RM.pathTitle(held, p))}</h2><p class="lede">${esc(RM.NOTES.path)}</p>` +
+      (p.fixes.length ? `<ol class="gaps">${p.fixes.map((f) => gapItem(f, labels, "path-gap")).join("")}</ol>` : `<p>${esc(RM.NOTES.pathNone)}</p>`) +
+      `</section>`).join("");
+  }
+
+  function factors(model, headroom) {
+    return `<p class="lede">${esc(RM.NOTES.critical)}</p>` + RM.criticalFactors(model, headroom).map((a) => `<h3 class="factor-summary">${esc(RM.factorSummary(a))}</h3>` +
+      (a.items.length ? `<ul class="factors">${a.items.map((i) => `<li class="factor">${esc(`${i.label} · ${i.roomLabel}`)} — ${esc(RM.severityWord(i.severity))}` +
+        (i.failing ? ` — ${esc(V.status.non_compliant)}` : "") + `</li>`).join("")}</ul>` : "")).join("");
+  }
+
+  function provisions(headroom) {
+    const rows = RM.expansionProvisions(headroom);
+    if (!rows.length) return "";
+    return `<section><h2>Keep room to expand</h2><p class="lede">${esc(RM.NOTES.expand)}</p><p class="note">${esc(RM.NOTES.tiers)}</p><ol class="gaps">` +
+      rows.map((p) => `<li class="provision">${esc(RM.provisionText(p))}${p.tier ? `<span class="tier">${esc(V.tier[p.tier])}</span>` : ""}</li>`).join("") + `</ol></section>`;
   }
 
   // The fix list as the screen shows it: one list ranked by severity, then
@@ -134,7 +162,8 @@
     return out;
   }
 
-  function buildReport({ model, project = {}, facility = {}, meta = {}, labels = null }) {
+  function buildReport({ model, project = {}, facility = {}, meta = {}, labels = null, held, headroom }) {
+    const live = Array.isArray(headroom); // critical factors and room to expand need the live rows
     const name = String(project.name || "").trim() || "Untitled project";
     const generated = String(meta.generatedAt || new Date().toISOString());
     const disclaimer = `<strong>${esc(DISCLAIMER_HEAD)}</strong> ${esc(DISCLAIMER_BODY)}`;
@@ -155,11 +184,15 @@
 </header>
 <section class="disclaimer" role="note">${disclaimer}</section>
 <section><h2>Verdict by market</h2>${verdicts(model)}</section>
+${paths(model, held, labels)}
 <section><h2>What to fix first</h2>${gapReport(model, labels)}</section>
+${live ? `<section><h2>What each authority is strict about</h2>${factors(model, headroom)}</section>` : ""}
+${live ? provisions(headroom) : ""}
 <section><h2>Facility</h2>${facts([
       ["Dosage form category", facility.category || "—"],
       ["Specific forms", (facility.forms || []).join(", ") || "—"],
       ["Target markets", (facility.targets || []).join(", ") || "—"],
+      ["Standards the site meets today", (facility.held || []).join(", ") || "—"],
       ["Primary authority", facility.primary || "—"],
     ])}</section>
 <section><h2>By authority</h2>${authorityTable(model)}</section>

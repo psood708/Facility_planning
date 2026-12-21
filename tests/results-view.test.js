@@ -51,32 +51,38 @@ function live(st = demo()) {
   return view.resultsPage(h, s, m, { numeric: model.numericGaps(all_.rows, st.targetMarkets, LABELS), labels: LABELS });
 }
 
-test("the page opens with a verdict per market, in plain words, with the planner's targets first", () => {
+test("the page opens with a verdict per market, in plain words: the planner's markets, then the rest", () => {
   const page = report(demo({ targetMarkets: ["us_fda", "who_gmp"] }));
   const sec = find(page, cls("results-verdicts"));
   const items = all(sec, cls("verdict-item"));
   assert.equal(items.length, 6);
   assert.match(text(items[0]), /United States \(FDA\)/);
   assert.match(text(items[1]), /WHO/);
-  assert.ok(/Your target/.test(text(items[0])) && /Your target/.test(text(items[1])) && !/Your target/.test(text(items[2])));
+  assert.deepEqual(all(sec, cls("verdict-group")).map((n) => [n.tag, text(n)]), [["h4", "Your markets"], ["h4", "Also checked"]]);
+  assert.deepEqual(all(sec, cls("verdict-list")).map((l) => all(l, cls("verdict-item")).length), [2, 4]);
+  assert.doesNotMatch(text(page), /Your target/, "no badge repeated per row");
   const nmpa = items.find((i) => /China \(NMPA\)/.test(text(i)));
   assert.ok(nmpa, "country names, e.g. China (NMPA)");
   for (const it of items) assert.ok(find(it, cls("glyph")) && find(it, cls("verdict-word")), "glyph + word");
   assert.match(text(items.find((i) => /European Union/.test(text(i)))), /Non-compliant/);
 });
 
-test("headline: completeness next to the verdicts, then 'N changes (M authority-gaps)'", () => {
+test("headline, cross-compliance and completeness come before the verdict list", () => {
   const sec = find(report(), cls("results-verdicts"));
   assert.match(text(find(sec, cls("completeness"))), /^\d+ of \d+ checks have values/);
   assert.match(text(find(sec, cls("headline"))), /^\d+ changes \(\d+ authority-gaps\), 1 critical/);
+  assert.match(text(find(sec, cls("cross-compliance"))), /^One design meets all 6 authorities on \d+ of \d+ checked values\.$/);
+  const kids = sec.children.map((c) => ["headline", "cross-compliance", "completeness", "verdict-list"].find((k) => cls(k)(c))).filter(Boolean);
+  assert.deepEqual(kids.slice(0, 4), ["headline", "cross-compliance", "completeness", "verdict-list"]);
+  assert.equal(find(sec, (n) => /badge|severity-matrix/.test(n.attrs.class || "")), null, "no badge, no severity matrix");
   assert.doesNotMatch(text(sec), /Meets 0 of|\b0 of \d+ checks met/);
 });
 
-test("section order: verdicts, top fixes, room grid, range charts, per-authority detail, primary-authority evidence last", () => {
-  const page = view.resultsPage(h, s, model.build(snap.compact(engine.evaluateAll(DATA, demo()), demo()), LABELS), { labels: LABELS, authority: authorityOpts(), numeric: model.numericGaps(engine.evaluateAll(DATA, demo()).rows, demo().targetMarkets, LABELS) });
-  const order = ["results-verdicts", "fix-list", "room-grid", "numeric-section", "scorecards", "auth-view"];
-  const seen = all(page, (n) => order.some((c) => cls(c)(n))).map((n) => order.find((c) => cls(c)(n)));
-  assert.deepEqual(seen, order);
+test("section order: verdicts, path to each market, top fixes, room grid, critical factors, range charts, room to expand, per-authority detail, evidence last", () => {
+  const st = smf();
+  const page = analysed(st, { authority: authorityOpts(), numeric: model.numericGaps(engine.evaluateAll(DATA, st).rows, st.targetMarkets, LABELS) });
+  const order = ["results-verdicts", "upgrade-path", "fix-list", "room-grid", "critical-factors", "numeric-section", "expand-section", "scorecards", "auth-view"];
+  assert.deepEqual(page.children.map((n) => order.find((c) => cls(c)(n))), order);
   assert.equal(find(page, (n) => /Compare with other authorities/.test(text(n)) && n.tag === "h3"), null);
 });
 
@@ -122,17 +128,13 @@ test("ids are unique even across two renders", () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test("scorecards: one strip per authority with glyph + verdict word, X of Y met and gaps by severity", () => {
+test("scorecards: one strip per authority with X of Y met; the verdict and gaps are said once, in the verdict list", () => {
   const page = live();
   const cards = all(page, cls("scorecard"));
   assert.equal(cards.length, 4);
   const eu = cards.find((c) => text(c).includes("EU-GMP"));
-  const badge = find(eu, cls("verdict-badge"));
-  assert.ok(cls("verdict-non_compliant")(badge));
-  assert.match(text(badge), /✗/);
-  assert.match(text(badge), /Non-compliant/);
   assert.match(text(eu), /\d+ of \d+ checks met/);
-  assert.match(text(eu), /1 critical/);
+  assert.doesNotMatch(text(eu), /Non-compliant|critical/, "no repeated verdict badge or gap counts");
   assert.match(text(find(page, cls("scorecards"))), /worst gap/i);
 });
 
@@ -147,37 +149,12 @@ test("scorecard bars count checked values only; the rest is said in words", () =
   assert.match(text(find(eu, cls("sc-unchecked"))), /^\d+ need a value · \d+ no rule set$/);
 });
 
-test("authority × severity matrix: one row per market (verdict order), counts by severity, in a captioned table", () => {
-  const page = report(demo({ targetMarkets: ["us_fda"] }));
-  const mx = find(find(page, cls("results-verdicts")), cls("severity-matrix"));
-  assert.ok(mx, "matrix inside the verdict section");
-  assert.equal(mx.tag, "figure");
-  const table = find(mx, tag("table"));
-  assert.ok(find(table, tag("caption")));
-  assert.deepEqual(all(find(table, tag("thead")), tag("th")).map((n) => text(n).trim()), ["Authority", "Critical", "Significant", "Minor"]);
-  const rows = all(find(table, tag("tbody")), tag("tr"));
-  assert.equal(rows.length, 6);
-  assert.match(text(rows[0].children[0]), /United States/, "targets first, as in the verdicts");
-  const eu = rows.find((r) => /European Union/.test(text(r)));
-  assert.deepEqual(eu.children.slice(1).map((c) => text(c).replace(/\D/g, "")), ["1", "1", "1"]);
-  for (const c of all(table, cls("mx-cell"))) {
-    const n = Number(text(c).replace(/\D/g, "") || 0);
-    assert.equal(cls("mx-zero")(c), n === 0, text(c));
-  }
-  assert.equal(find(page, cls("severity-chart")), null, "the severity bar is replaced");
-  assert.equal(find(page, cls("hero-stats")), null);
-});
-
-test("matrix rows for markets with nothing checked say so instead of zeros", () => {
-  const page = report(demo({ roomValues: { "Z-29": { "DIM-001": 120 } }, facilityValues: {} }));
-  const rows = all(find(find(page, cls("severity-matrix")), tag("tbody")), tag("tr"));
-  const fda = rows.find((r) => /United States/.test(text(r)));
-  assert.match(text(fda), /Nothing checked/);
-});
-
-test("fix rows: a severity rail and a strip of the six authorities, filled where the change satisfies one", () => {
+test("fix rows: a severity rail and a strip of the six authorities, filled where the change satisfies one; none when it satisfies all", () => {
   const rows = all(find(report(), cls("gap-gaps")), cls("fix-row"));
-  for (const r of rows) {
+  const everyone = rows.filter((r) => /Satisfies 6 of 6/.test(text(r)));
+  assert.ok(everyone.length > 0 && everyone.length < rows.length);
+  for (const r of everyone) assert.equal(find(r, cls("unlock-strip")), null, "the words already say 6 of 6");
+  for (const r of rows.filter((x) => !everyone.includes(x))) {
     assert.ok(["critical", "significant", "partial"].some((k) => cls("fix-sev-" + k)(r)), r.attrs.class);
     const strip = find(r, cls("unlock-strip"));
     assert.equal(strip.attrs["aria-hidden"], "true", "the words carry it for screen readers");
@@ -290,15 +267,13 @@ test("advisory suggestions are a quiet, collapsed group that says it affects no 
   assert.match(text(adv), /does not affect/i);
 });
 
-test("scorecards cover all six authorities; only the verdict list marks the planner's targets", () => {
+test("scorecards cover all six authorities; the planner's markets are one group in the verdict list", () => {
   const page = report(demo({ targetMarkets: ["schedule_m", "pics"] }));
-  const cards = all(find(page, cls("scorecards")), cls("scorecard"));
-  assert.equal(cards.length, 6);
-  assert.equal(cards.filter((c) => /Your target/.test(text(c))).length, 0);
-  const marked = all(find(page, cls("verdict-list")), cls("verdict-item")).filter((c) => /Your target/.test(text(c))).map((c) => text(c));
-  assert.equal(marked.length, 2);
-  assert.ok(marked.some((t) => /EU-GMP \/ PIC\/S/.test(t)));
-  assert.equal((text(page).match(/Your target/g) || []).length, 2, "said once per target");
+  assert.equal(all(find(page, cls("scorecards")), cls("scorecard")).length, 6);
+  const mine = all(find(page, cls("verdict-list")), cls("verdict-item")).map((c) => text(c));
+  assert.equal(mine.length, 2, "PIC/S is the combined EU authority");
+  assert.ok(mine.some((t) => /EU-GMP \/ PIC\/S/.test(t)));
+  assert.equal((text(page).match(/Your markets/g) || []).length, 1);
 });
 
 // Every room selected, each too small: many rooms with a gap.
@@ -436,7 +411,6 @@ test("no gaps: positive message instead of empty charts", () => {
   const st = demo({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-001": "Grade A (ISO 5)" } } });
   const page = live(st);
   assert.match(text(find(page, cls("fix-list"))), /Nothing to fix/i);
-  assert.equal(find(page, cls("severity-matrix")), null, "no empty matrix");
 });
 
 test("partial data: no-value count is shown with a note", () => {
@@ -468,10 +442,13 @@ test("single market renders without a grid comparison problem", () => {
   assert.equal(all(page, cls("verdict-item")).length, 1);
 });
 
-test("stale (as saved): no numeric charts, re-evaluate note, labelled as saved", () => {
+test("stale (as saved): no numeric charts or live-only analysis, re-evaluate notes, labelled as saved", () => {
   const st = demo();
   const m = model.build(snap.compact(engine.evaluateAll(DATA, st), st), LABELS);
   const page = view.resultsPage(h, s, m, { stale: true, labels: LABELS });
+  for (const c of ["critical-factors", "expand-section"]) assert.match(text(find(page, cls(c))), /Re-evaluate with current data to see this\./, c);
+  assert.equal(find(page, cls("provision")), null);
+  assert.equal(find(page, cls("factor")), null);
   // "as saved" is the heading around this page (ProjectsView.snapshotSummary).
   assert.match(text(require("../projects-view.js").snapshotSummary(h, s, snap.compact(engine.evaluateAll(DATA, st), st), LABELS, null, [])), /Results as saved/);
   assert.match(text(page), /Detailed numeric comparison is available after re-evaluating/);
@@ -620,12 +597,110 @@ test("wording reflects that every covered authority is compared", () => {
   assert.doesNotMatch(t, /selected authorit/i);
 });
 
-test("a gap shows its source unless the citation is still pending; the page states the benchmark data date", () => {
-  const page = report(demo(), { dataDate: "2026-11-24" });
+test("a gap shows its source unless the citation is still pending", () => {
+  const page = report(demo());
   for (const it of all(page, cls("fix-row"))) {
     const src = text(find(it, cls("fix-source")));
     assert.doesNotMatch(src, /pending/i, "pending citations are said once, in the note above the list");
     if (src) assert.match(src, /^Source: .{3,}/);
   }
-  assert.match(text(find(page, cls("data-date"))), /Benchmark data as of 24 Nov 2026/);
+  assert.equal(view.formatDay("2026-11-24"), "24 Nov 2026", "app.js puts 'Benchmark data as of …' in the step heading");
+});
+
+// ---------------------------------------------------------------- Site Master File analysis
+
+// The site holds US FDA and also wants China (NMPA): Class 2 air fails only
+// EU-GMP (not a target), 25 ACH and 19–24 °C fail NMPA, the grade fails all.
+const smf = (over = {}) => makeState({
+  category: "sterile", specificForms: ["Sterile Liquid (Vial)"], selectedRooms: ["Z-29", "Z-01"],
+  targetMarkets: ["us_fda", "china_nmpa"], currentCompliance: ["us_fda"], facilityValues: { "UTIL-001": "Class 2" },
+  roomValues: { "Z-29": { "HVAC-004": 25, "HVAC-002": { min: 19, max: 24 }, "DIM-001": 120, "HVAC-001": "Grade B" } },
+  ...over,
+});
+const heldOf = (st) => [...new Set(st.currentCompliance.map((k) => engine.reportKeyFor(DATA, k)))];
+const analysed = (st = smf(), opts = {}) => report(st, { held: heldOf(st), headroom: engine.headroom(DATA, st), ...opts });
+const sterileRooms = () => DATA.rooms.filter((r) => r.applies_to.sterile).map((r) => r.id);
+const busySmf = () => smf({ targetMarkets: ["us_fda", "china_nmpa", "eu_gmp"], selectedRooms: sterileRooms(),
+  roomValues: Object.fromEntries(sterileRooms().map((id) => [id, { "HVAC-004": 25, "HVAC-002": { min: 19, max: 24 } }])) });
+
+test("path: one section per target market not held, with only the changes beyond the held standard", () => {
+  const paths = all(analysed(), cls("upgrade-path"));
+  assert.equal(paths.length, 1, "US FDA is held");
+  const [p] = paths;
+  const head = find(p, tag("h3"));
+  assert.equal(p.attrs["aria-labelledby"], head.attrs.id);
+  assert.equal(text(head), "From United States (FDA) to China (NMPA): 2 changes");
+  assert.match(text(p), /Changes this market needs beyond what you already meet\./);
+  const rows = all(p, cls("path-row"));
+  assert.equal(rows.length, 2);
+  assert.equal(all(p, cls("fix-row")).length, 0, "path rows stay apart from the main list's");
+  assert.ok(rows.every((r) => /NMPA/.test(text(find(r, cls("fix-change")))) && !/Grade/.test(text(r))), "the grade gap US FDA shares is not on the path");
+  const none = all(analysed(smf({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-002": { min: 19, max: 21 } } } })), cls("upgrade-path"));
+  assert.equal(text(find(none[0], tag("h3"))), "From United States (FDA) to China (NMPA): 0 changes");
+  assert.match(text(none[0]), /Nothing beyond what you already meet among the values checked\./);
+});
+
+test("path and room to expand: top 3, the rest behind a 'Show all' that names what it shows", () => {
+  const page = analysed(busySmf());
+  const paths = all(page, cls("upgrade-path"));
+  assert.deepEqual(paths.map((p) => text(find(p, tag("h3"))).replace(/:.*/, "")), ["From United States (FDA) to European Union (EU-GMP / PIC/S)", "From United States (FDA) to China (NMPA)"]);
+  for (const p of paths) {
+    assert.equal(all(find(p, cls("fixes-top")), cls("path-row")).length, 3);
+    assert.match(text(find(find(p, cls("show-all")), tag("summary"))), /^Show all \d+ changes for (European Union|China)/);
+  }
+  const expand = find(page, cls("expand-section"));
+  assert.equal(all(find(expand, cls("fixes-top")), cls("provision")).length, 3);
+  assert.match(text(find(find(expand, cls("show-all")), tag("summary"))), /^Show all \d+ provisions$/);
+  const shows = all(page, (n) => n.tag === "summary" && /^Show all/.test(text(n))).map(text);
+  assert.ok(shows.length >= 4);
+  assert.equal(new Set(shows).size, shows.length, shows.join(" | "));
+});
+
+test("path: nothing held gives one line pointing to Step 1; every target held, or the saved view, gives none", () => {
+  let went = 0;
+  const page = analysed(smf({ currentCompliance: [] }), { onEditHeld: () => went++ });
+  assert.equal(find(page, cls("upgrade-path")), null);
+  const prompt = find(page, cls("held-prompt"));
+  assert.match(text(prompt), /^Tick the standards the site meets today \(Step 1\) to see only the changes beyond them\./);
+  find(prompt, tag("button")).attrs.onclick();
+  assert.equal(went, 1);
+  const held = analysed(smf({ currentCompliance: ["us_fda", "china_nmpa"] }));
+  assert.equal(find(held, cls("upgrade-path")), null);
+  assert.equal(find(held, cls("held-prompt")), null);
+  assert.equal(find(report(smf()), cls("held-prompt")), null, "no held list (saved view): nothing");
+});
+
+test("critical factors: one collapsed group per covered authority; each item says its severity, and 'Not met' when it fails", () => {
+  const sec = find(analysed(smf({ roomValues: { "Z-29": { "HVAC-004": 35, "HVAC-001": "Grade B" } } })), cls("critical-factors"));
+  assert.equal(text(find(sec, tag("h3"))), "What each authority is strict about");
+  const groups = all(sec, cls("factor-group"));
+  assert.equal(groups.length + all(sec, cls("factor-none")).length, 6);
+  for (const g of groups) {
+    assert.equal(g.tag, "details");
+    assert.equal(g.attrs.open, undefined, "collapsed");
+    const items = all(g, cls("factor"));
+    const failing = all(g, cls("factor-status"));
+    assert.match(text(find(g, tag("summary"))), new RegExp(` — ${items.length} critical factors? \\(${failing.length} not met\\)$`));
+    for (const it of items) assert.match(text(find(it, cls("sev-chip"))), /(Critical|Significant|Minor)$/);
+    for (const f of failing) assert.match(text(f), /✗ Not met/);
+  }
+  const nmpa = groups.find((g) => /^China \(NMPA\)/.test(text(find(g, tag("summary")))));
+  const ach = all(nmpa, cls("factor")).find((i) => /Air Changes/.test(text(i)));
+  assert.ok(ach && !find(ach, cls("factor-status")), "the strictest figure it sets, met here");
+  assert.match(text(ach), /Critical/);
+});
+
+test("keep room to expand: a change-style sentence and a tier word per row, one 'proposed' note, never a gap rail", () => {
+  const st = smf({ targetMarkets: ["us_fda"], currentCompliance: [], roomValues: { "Z-29": { "HVAC-004": 25, "HVAC-002": { min: 19, max: 24 } } } });
+  const sec = find(analysed(st), cls("expand-section"));
+  assert.equal(text(find(sec, tag("h3"))), "Keep room to expand");
+  assert.match(text(sec), /Not required by your markets today\. Building to these now keeps every authority open\./);
+  const rows = all(sec, cls("provision"));
+  assert.deepEqual(rows.map((r) => text(find(r, cls("provision-tier")))), ["Structural", "Plant", "Operational"]);
+  assert.equal(text(find(rows[0], cls("provision-text"))), "Design Air Changes per Hour (ACH) in 'Aseptic Filling Suite (Vials/Ampoules/PFS/Cartridge)' for at least 30 ACH — set by China (NMPA), Japan (PMDA)");
+  assert.equal(text(find(rows[1], cls("provision-text"))), "Design Compressed Air Quality Class for Class 1.2.1 — set by European Union (EU-GMP / PIC/S)");
+  assert.equal((text(sec).match(/Tiers are proposed and await expert confirmation\./g) || []).length, 1);
+  assert.equal(find(sec, (n) => /fix-sev-|sev-chip/.test(n.attrs.class || "")), null);
+  const allMet = analysed(smf({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-002": { min: 19, max: 21 } } } }));
+  assert.equal(find(allMet, cls("expand-section")), null, "nothing to keep room for: no section");
 });

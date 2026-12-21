@@ -26,6 +26,8 @@ const SHEET = `<!doctype html><html><head><meta charset="utf-8"><style>
 </body></html>`;
 
 async function audit(page, scene) {
+  // The panel fades in on a phase change; axe would measure contrast mid-fade.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
   await page.evaluate(AXE);
   const violations = await page.evaluate(async (tags) => {
     const r = await window.axe.run(document, { runOnly: { type: "tag", values: tags }, resultTypes: ["violations"] });
@@ -75,7 +77,7 @@ async function openWizard(page) {
   let rows = await reviewRows(page);
   const has = (re) => rows.some((r) => re.test(r));
   check("typed PDF: rooms and their values are proposed with the page they came from",
-    has(/Room Net Area: 120 m²/) && has(/Room Net Area: 18\.5 m²/) && has(/Cleanroom Grade \/ ISO Class: Grade B/) && has(/Temperature: 18–22 °C/) && has(/p\.1:/), rows.slice(0, 6).join(" | "));
+    has(/Room Net Area: 120 m²/) && has(/Room Net Area: 18\.5 m²/) && has(/Cleanroom Grade \/ ISO Class: Grade B/) && has(/Temperature: 18–22 °C/) && has(/p\.1 · table column/), rows.slice(0, 6).join(" | "));
   check("typed PDF: category and markets are proposed too", has(/Dosage form category: Sterile/) && has(/Target market: US FDA/) && has(/Target market: EU-GMP/), rows.slice(0, 4).join(" | "));
   check("nothing is filled before the planner confirms", (await stateJson(page)) === before);
   await audit(page, "PDF review screen");

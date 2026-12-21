@@ -7,6 +7,10 @@
  *   VOCAB: the one set of words the page and the exported report use.
  *   numericGaps(rows, targetMarkets, labels) -> live-only numeric comparison
  *     from FacilityEngine.evaluateAll(...).rows (never stored in snapshots).
+ *   Site Master File analysis: crossCompliance(model), upgradePath(model,
+ *     currentKeys, keyOf) work from saved results too; criticalFactors(model,
+ *     headroomRows) and expansionProvisions(headroomRows, tiers) also need the
+ *     live-only FacilityEngine.headroom(DATA, state).
  *
  * labels = { market(mk), room(id), param(id), threshold(id) }; any missing
  * label falls back to the id. International-standard (fallback) results never
@@ -43,16 +47,23 @@
       who_gmp: "WHO GMP (international)", china_nmpa: "China (NMPA)", japan_pmda: "Japan (PMDA)", uk_mhra: "United Kingdom (MHRA)",
       tga_australia: "Australia (TGA)", sahpra: "South Africa (SAHPRA)", sfda: "Saudi Arabia (SFDA)",
     }),
+    tier: Object.freeze({ structural: "Structural", plant: "Plant", operational: "Operational" }),
   });
   // Notes the fix list carries, on screen and in the export.
   const NOTES = Object.freeze({
     order: "Most severe first; within a severity, the change that satisfies the most authorities comes first.",
     draft: "Labels marked draft and sources not yet cited await expert confirmation.",
     advisory: "Where an authority gives no number, the value is compared with the international/industry standard. This advisory group does not affect any authority's verdict.",
+    path: "Changes this market needs beyond what you already meet.",
+    pathNone: "Nothing beyond what you already meet among the values checked.",
+    critical: "Its own gaps first, then the critical and significant requirements where it sets the strictest figure.",
+    expand: "Not required by your markets today. Building to these now keeps every authority open.",
+    tiers: "Tiers are proposed and await expert confirmation.",
   });
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const severityWord = (sev) => VOCAB.severity[own(VOCAB.severity, sev) ? sev : "Partial"];
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const placeOf = (mk) => (own(VOCAB.place, mk) ? VOCAB.place[mk] : String(mk));
 
   const label = (labels, kind) => (id) => {
     const fn = labels && labels[kind];
@@ -150,14 +161,17 @@
 
     // Completeness: of the checks some covered authority (or the international
     // standard) applies to, how many have a value to judge.
+    // judged / failing: checks a covered authority judged / failed (crossCompliance).
     const judged = (st) => st === "compliant" || st === "non_compliant";
-    const completeness = { withValue: 0, total: 0 };
+    const completeness = { withValue: 0, total: 0, judged: 0, failing: 0 };
     checks.forEach((c) => {
       const st = covered.map((mk) => c.status[mk]);
       const fb = covered.map((mk) => c.fallback[mk]);
       const hasValue = st.some(judged) || fb.some(judged);
       if (hasValue || st.includes("no_value") || fb.includes("no_value")) completeness.total += 1;
       if (hasValue) completeness.withValue += 1;
+      if (st.some(judged)) completeness.judged += 1;
+      if (st.includes("non_compliant")) completeness.failing += 1;
     });
 
     // Rooms × markets. Facility-level checks are the "Facility" row.
@@ -298,6 +312,48 @@
     return `${plural(hd.changes, "change")} (${plural(hd.authorityGaps, "authority-gap")})` + (hd.critical ? `, ${hd.critical} critical` : "") + ".";
   }
 
+  // The verdict list in two groups, on screen and in the export.
+  function verdictGroups(model) {
+    const v = (model && model.verdicts) || [];
+    const mine = v.filter((x) => x.target);
+    const rest = v.filter((x) => !x.target);
+    return (mine.length ? [{ title: "Your markets", verdicts: mine }, { title: "Also checked", verdicts: rest }] : [{ title: null, verdicts: rest }])
+      .filter((g) => g.verdicts.length);
+  }
+
+  // The verdict's cross-compliance line; null when no authority checked anything.
+  function crossText(model) {
+    const c = crossCompliance(model);
+    if (!c.checked) return null;
+    if (c.allMet) return "This design meets every authority on every checked value.";
+    const n = (model && model.authorityCount) || 0;
+    return `One design meets ${n === 1 ? "the covered authority" : `all ${n} authorities`} on ${c.metByAll} of ${plural(c.checked, "checked value")}.`;
+  }
+
+  // "From India (Schedule M) to China (NMPA): 2 changes" (heldKeys: report keys).
+  function pathTitle(heldKeys, path) {
+    const names = (heldKeys || []).map(placeOf);
+    const from = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+    return `From ${from} to ${path.place}: ${plural(path.fixes.length, "change")}`;
+  }
+
+  // "China (NMPA) — 3 critical factors (1 not met)".
+  const factorSummary = (a) => `${a.place} — ${plural(a.items.length, "critical factor")} (${a.items.filter((i) => i.failing).length} not met)`;
+
+  // "Design Temperature in 'Aseptic Filling' for 18–22 °C — set by …": the
+  // value that keeps every authority open, and who sets it.
+  function provisionText(p) {
+    const b = p.strictest || {};
+    const n = (v) => String(Math.round(v * 100) / 100);
+    const u = p.unit ? " " + p.unit : "";
+    const aim = b.category !== undefined ? b.category
+      : b.min !== null && b.min === b.max ? `${n(b.min)}${u}`
+      : b.min !== null && b.max !== null ? `${n(b.min)}–${n(b.max)}${u}`
+      : b.min !== null ? `at least ${n(b.min)}${u}` : `at most ${n(b.max)}${u}`;
+    const by = [...new Set(drivers(p))].map(placeOf).join(", ");
+    return `Design ${p.label}${p.room ? ` in '${p.roomLabel}'` : ""} for ${aim} — set by ${by}`;
+  }
+
   const isBlank = (v) => v === null || v === undefined || v === "";
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -378,5 +434,77 @@
     return { key: mk, label: L.market(mk), verdict, verdictKey: verdict ? verdictKeyOf(verdict) : null, counts, rooms };
   }
 
-  return { STATUSES, GAP_SEVERITIES, VERDICT_KEY, VOCAB, NOTES, severityWord, build, numericGaps, forAuthority, labelText, completenessText, fixSummary };
+  // ---------------------------------------------------------------- Site Master File analysis
+  // headroomRows: FacilityEngine.headroom(DATA, state), live only like numericGaps.
+
+  // Does one design satisfy every covered authority? Counts only checks some
+  // covered authority judged: an international-standard result alone is not one.
+  function crossCompliance(model) {
+    const c = (model && model.completeness) || {};
+    const checked = c.judged || 0;
+    const failingSome = c.failing || 0;
+    return { checked, metByAll: checked - failingSome, failingSome, allMet: checked > 0 && !failingSome };
+  }
+
+  const coveredMarkets = (model) => ((model && model.markets) || []).filter((m) => m.verdictKey !== "not_covered");
+  const authorityGaps = (model) => ((model && model.fixes) || []).filter((f) => f.basis === "authority");
+  const drivers = (r) => [].concat(r.driving || [], r.drivingMin || [], r.drivingMax || []);
+
+  // Per covered authority: its own gaps, plus the Critical and Significant
+  // requirements where it sets the strictest figure (failing: false).
+  function criticalFactors(model, headroomRows) {
+    const rows = list(headroomRows);
+    const gaps = authorityGaps(model);
+    return coveredMarkets(model).map((m) => {
+      const items = new Map();
+      gaps.forEach((f) => {
+        if (f.marketsFailing.includes(m.key)) items.set(f.id, { id: f.id, label: f.label, roomLabel: f.roomLabel, severity: f.severity, failing: true });
+      });
+      rows.forEach((r) => {
+        if (items.has(r.id) || (r.severity !== "Critical" && r.severity !== "Significant") || !drivers(r).includes(m.key)) return;
+        items.set(r.id, { id: r.id, label: r.label, roomLabel: r.roomLabel, severity: r.severity, failing: false });
+      });
+      const sorted = [...items.values()].sort((a, b) => b.failing - a.failing || SEV_ORDER[a.severity] - SEV_ORDER[b.severity]);
+      return { key: m.key, label: m.label, place: m.place, items: sorted };
+    });
+  }
+
+  // Per target market not held today: the gaps it has that no held market
+  // shares ("changes needed beyond what you already meet"). Works from saved
+  // results too. keyOf maps raw authority keys to report keys
+  // (FacilityEngine.reportKeyFor), as the app does for opts.targets.
+  function upgradePath(model, currentKeys, keyOf = (k) => k) {
+    const held = new Set((Array.isArray(currentKeys) ? currentKeys : []).map(keyOf).filter(Boolean));
+    const gaps = authorityGaps(model);
+    return coveredMarkets(model).filter((m) => m.target && !held.has(m.key)).map((m) => ({
+      key: m.key, label: m.label, place: m.place,
+      fixes: gaps.filter((f) => f.marketsFailing.includes(m.key) && !f.marketsFailing.some((k) => held.has(k))),
+    }));
+  }
+
+  // proposed by research, pending expert confirmation in expert-review/retrofit_review.csv
+  // Hardest to change after the building exists first.
+  const RETROFIT_TIERS = Object.freeze({
+    structural: Object.freeze(["DIM-001", "DIM-002", "DIM-003", "DIM-004", "DIM-005", "DIM-006", "HVAC-001", "HVAC-004", "HVAC-006", "HVAC-009", "HVAC-010", "FLOW-001", "FLOW-003", "FLOW-004", "FLOW-005", "WTR-001", "WTR-005", "SHE-003", "SHE-004", "SHE-007", "DFS-007"]),
+    plant: Object.freeze(["HVAC-005", "HVAC-007", "UTIL-001", "UTIL-003", "DFS-001", "DFS-002", "DFS-003", "DFS-004", "WTR-006", "LGT-001", "LGT-002", "FLOW-002", "SHE-006", "SHE-001"]),
+    operational: Object.freeze(["HVAC-002", "HVAC-003", "HVAC-008", "HVAC-011", "UTIL-002", "UTIL-004", "WTR-002", "WTR-003", "WTR-004", "WTR-007", "SHE-002", "SHE-005", "DFS-005", "DFS-006"]),
+  });
+
+  // Values that meet the planner's targets but would shut out another covered
+  // authority, structural first. Each keeps its headroom row: strictest is the
+  // value that keeps every authority open, driving* who sets it; tier null = untiered (last).
+  function expansionProvisions(headroomRows, tiers = RETROFIT_TIERS) {
+    const order = Object.keys(tiers || {});
+    const tierOf = (id) => order.find((k) => Array.isArray(tiers[k]) && tiers[k].includes(id)) || null;
+    const rank = (t) => (t === null ? order.length : order.indexOf(t));
+    return list(headroomRows)
+      .filter((r) => r.meetsTargets && !r.meetsAll && !r.conflict && r.strictest)
+      .map((r) => ({ ...r, severity: sevKey(r.severity), tier: tierOf(r.paramId) }))
+      .sort((a, b) => rank(a.tier) - rank(b.tier));
+  }
+
+  return {
+    STATUSES, GAP_SEVERITIES, VERDICT_KEY, VOCAB, NOTES, RETROFIT_TIERS, severityWord, build, numericGaps, forAuthority, labelText, completenessText, fixSummary,
+    crossCompliance, criticalFactors, upgradePath, expansionProvisions, verdictGroups, crossText, pathTitle, factorSummary, provisionText,
+  };
 });

@@ -52,8 +52,10 @@ async function openList(page) {
   await page.evaluate(() => { Object.assign(state, { category: "sterile", specificForms: ["Sterile Liquid (Vial)"], selectedRooms: ["Z-29"], roomValues: { "Z-29": { "DIM-001": 120 } } }); showStep(4); });
   await page.waitForSelector("#step-4 .auth-view h3");
   const verdictRows = await page.locator("#step-4 .results-verdicts .verdict-item").allTextContents();
-  check("results open with a verdict per market, the two targets first", verdictRows.length === 6 && verdictRows.slice(0, 2).every((t) => /Your target/.test(t)) &&
-    verdictRows.slice(0, 2).some((t) => /United States \(FDA\)/.test(t)) && !/Your target/.test(verdictRows[2]), verdictRows.join(" | "));
+  const verdictGroups = await page.locator("#step-4 .results-verdicts .verdict-group").allTextContents();
+  const mine = await page.locator("#step-4 .results-verdicts .verdict-list").first().locator(".verdict-item").allTextContents();
+  check("results open with a verdict per market, the two targets first, under 'Your markets'", verdictRows.length === 6 && verdictGroups.join(" | ") === "Your markets | Also checked" &&
+    mine.length === 2 && mine.some((t) => /United States \(FDA\)/.test(t)), verdictRows.join(" | "));
   check("the primary authority's evidence comes last on the page", /Evidence against .*Schedule M/.test(await page.textContent("#step-4 .auth-view h3")) &&
     (await page.evaluate(() => { const p = document.querySelector("#step-4 .results-page"); return p.lastElementChild.classList.contains("auth-view"); })));
   check("one requirement table per room, each with statuses", (await page.locator("#step-4 .auth-table").count()) >= 2 && (await page.locator("#step-4 .auth-status").count()) > 0);
@@ -66,7 +68,7 @@ async function openList(page) {
   check("switching is announced and focus stays on the chosen authority", await page.evaluate(() => document.activeElement.classList.contains("auth-choice") && document.activeElement.getAttribute("aria-pressed") === "true"));
   // ---- cross-authority gap report (Milestone 4)
   check("the gap report compares all six covered authorities", (await page.locator("#step-4 .scorecard").count()) === 6);
-  check("the planner's two target markets are marked once, in the verdict list", (await page.locator("#step-4 .verdict-item .target-badge").count()) === 2 && (await page.locator("#step-4 .scorecard .target-badge").count()) === 0);
+  check("the planner's markets are one group, not a badge on every row", !/Your target/.test(await page.textContent("#step-4 .results-page")));
   const sev = await page.locator("#step-4 .gap-gaps .fix-row .sev-chip").allTextContents();
   const rank = sev.map((t) => ["Critical", "Significant", "Minor"].findIndex((w) => t.includes(w)));
   check("one fix list, most severe first", rank.length > 0 && rank.every((r, i) => r >= 0 && (i === 0 || rank[i - 1] <= r)), sev.join(" | "));

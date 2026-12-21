@@ -482,3 +482,119 @@ test("rooms: each cell and room carries its worst gap severity (null when nothin
   assert.equal(z01.worst, null);
   assert.equal(z01.cells.us_fda.worst, null);
 });
+
+// ---------------------------------------------------------------- Site Master File analysis
+
+// Class 2 air (EU-GMP fails, NMPA passes), 25 ACH in a Grade A room (US FDA
+// passes at 20; NMPA and PMDA want 30), temperature within every range,
+// area short for Schedule M, grade below the room's designated grade.
+const smf = (over = {}) => makeState({
+  category: "sterile", selectedRooms: ["Z-29", "Z-01"], targetMarkets: ["us_fda", "china_nmpa", "eu_gmp"],
+  facilityValues: { "UTIL-001": "Class 2" },
+  roomValues: { "Z-29": { "HVAC-004": 25, "HVAC-002": { min: 19, max: 21 }, "DIM-001": 120, "HVAC-001": "Grade B" } },
+  ...over,
+});
+const reportTargetsOf = (s) => [...new Set(s.targetMarkets.map((k) => engine.reportKeyFor(DATA, k)).filter(Boolean))];
+const smfModel = (s = smf()) => {
+  const rs = engine.reportState(DATA, s);
+  return model.build(snap.compact(engine.evaluateAll(DATA, rs), rs), LABELS, { targets: reportTargetsOf(s) });
+};
+const savedModel = (s = smf()) => {
+  const v = { dataHash: "h", engineVersion: engine.ENGINE_VERSION };
+  return model.build(snap.expand(JSON.parse(JSON.stringify(snap.buildSnapshot(DATA, s, v))), DATA), LABELS, { targets: reportTargetsOf(s) });
+};
+
+test("crossCompliance: checks a covered authority judged, met by all of them, or failing at least one", () => {
+  assert.deepEqual(model.crossCompliance(smfModel()), { checked: 5, metByAll: 1, failingSome: 4, allMet: false });
+  assert.deepEqual(model.crossCompliance(savedModel()), model.crossCompliance(smfModel()), "saved results give the same answer");
+  const one = smfModel(smf({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-002": { min: 19, max: 21 } } } }));
+  assert.deepEqual(model.crossCompliance(one), { checked: 1, metByAll: 1, failingSome: 0, allMet: true });
+  assert.equal(model.crossCompliance(smfModel(smf({ facilityValues: {}, roomValues: {} }))).allMet, false, "nothing checked is not a pass");
+  assert.deepEqual(model.crossCompliance(null), { checked: 0, metByAll: 0, failingSome: 0, allMet: false });
+});
+
+test("crossCompliance: an international-standard result alone is not an authority check", () => {
+  // Room Clear Height: only the international standard gives a figure.
+  const m = smfModel(smf({ facilityValues: {}, roomValues: { "Z-29": { "DIM-004": 10 } } }));
+  assert.equal(m.completeness.withValue, 1);
+  assert.equal(model.crossCompliance(m).checked, 0);
+});
+
+test("criticalFactors: per covered authority, its gaps, then serious requirements where it sets the strictest figure", () => {
+  const s = smf({ roomValues: { "Z-29": { "HVAC-004": 35, "HVAC-002": { min: 19, max: 21 }, "HVAC-001": "Grade B" } } });
+  const cf = model.criticalFactors(smfModel(s), engine.headroom(DATA, s));
+  assert.deepEqual(cf.map((a) => a.key), ["schedule_m", "us_fda", "eu_gmp", "who_gmp", "china_nmpa", "japan_pmda"]);
+  const by = Object.fromEntries(cf.map((a) => [a.key, a]));
+  assert.equal(by.china_nmpa.place, "China (NMPA)");
+  assert.deepEqual(by.china_nmpa.items.map((i) => [i.id, i.failing, i.severity]), [["GRADE-Z-29-Z-29", true, "Significant"], ["THR-005-Z-29", false, "Critical"]]);
+  assert.equal(by.china_nmpa.items[1].label, "Air Changes per Hour (ACH)");
+  assert.match(by.china_nmpa.items[1].roomLabel, /Aseptic Filling/);
+  assert.deepEqual(by.eu_gmp.items.map((i) => [i.id, i.failing]), [["THR-018", true], ["GRADE-Z-29-Z-29", true]], "failing first, most severe first");
+  assert.deepEqual(by.us_fda.items.map((i) => i.id), ["GRADE-Z-29-Z-29"], "US FDA's 20 ACH is not the strictest");
+  assert.equal(cf.some((a) => a.items.some((i) => i.id === "THR-001-Z-29")), false, "a Minor requirement it merely sets is left out");
+  assert.deepEqual(model.criticalFactors(smfModel(smf({ targetMarkets: ["uk_mhra"] })), null).length, 6);
+  assert.deepEqual(model.criticalFactors(model.build({ rollup: { uk_mhra: "Not Covered by Dataset" } }, LABELS), []), [], "an authority without data has no factors");
+});
+
+test("upgradePath: per target not held today, the gaps no held market shares", () => {
+  const up = model.upgradePath(smfModel(), ["us_fda"], (k) => engine.reportKeyFor(DATA, k));
+  assert.deepEqual(up.map((u) => u.key), ["eu_gmp", "china_nmpa"], "held US FDA is not an upgrade");
+  const by = Object.fromEntries(up.map((u) => [u.key, u]));
+  assert.deepEqual(by.eu_gmp.fixes.map((f) => f.id), ["THR-018"]);
+  assert.deepEqual(by.china_nmpa.fixes.map((f) => f.id), ["THR-005-Z-29"], "the grade gap US FDA also has is already part of keeping it");
+  assert.match(by.china_nmpa.fixes[0].change, /to at least 30 ACH/);
+  assert.match(by.china_nmpa.fixes[0].roomLabel, /Aseptic Filling/);
+  assert.equal(by.eu_gmp.place, "European Union (EU-GMP / PIC/S)");
+  // Raw keys map to report authorities: holding PIC/S means holding the combined EU authority.
+  assert.deepEqual(model.upgradePath(smfModel(), ["pics"], (k) => engine.reportKeyFor(DATA, k)).map((u) => u.key), ["us_fda", "china_nmpa"]);
+  const none = model.upgradePath(smfModel(), [], (k) => engine.reportKeyFor(DATA, k));
+  assert.ok(none.find((u) => u.key === "us_fda").fixes.some((f) => f.id === "GRADE-Z-29-Z-29"), "nothing held: every gap counts");
+  assert.deepEqual(model.upgradePath(savedModel(), ["us_fda"], (k) => engine.reportKeyFor(DATA, k)).map((u) => [u.key, u.fixes.map((f) => f.id)]),
+    up.map((u) => [u.key, u.fixes.map((f) => f.id)]), "saved results give the same path");
+  assert.deepEqual(model.upgradePath(null, "us_fda"), []);
+});
+
+test("expansionProvisions: meets the targets but not every authority, structural then plant then operational", () => {
+  const s = smf({ targetMarkets: ["us_fda"], roomValues: { "Z-29": { "HVAC-004": 25, "HVAC-002": { min: 19, max: 24 } } } });
+  const p = model.expansionProvisions(engine.headroom(DATA, s));
+  assert.deepEqual(p.map((r) => [r.id, r.tier]), [["THR-005-Z-29", "structural"], ["THR-018", "plant"], ["THR-001-Z-29", "operational"]]);
+  assert.deepEqual(p[0].strictest, { min: 30, max: null });
+  assert.deepEqual(p[0].drivingMin, ["china_nmpa", "japan_pmda"]);
+  assert.deepEqual(p[1].strictest, { category: "Class 1.2.1" });
+  assert.deepEqual(p[1].driving, ["eu_gmp"]);
+  assert.equal(p[2].severity, "Partial");
+  const china = model.expansionProvisions(engine.headroom(DATA, { ...s, targetMarkets: ["china_nmpa"] }));
+  assert.equal(china.some((r) => r.id === "THR-005-Z-29"), false, "a value that misses a target is a gap, not a provision");
+  const rows = [
+    { id: "a", paramId: "Y", meetsTargets: true, meetsAll: false, conflict: false, strictest: { min: 1, max: null }, severity: "Aligned" },
+    { id: "b", paramId: "X", meetsTargets: true, meetsAll: false, conflict: false, strictest: { min: 1, max: null } },
+    { id: "c", paramId: "X", meetsTargets: true, meetsAll: false, conflict: true, strictest: null },
+    { id: "d", paramId: "X", meetsTargets: true, meetsAll: true, conflict: false, strictest: { min: 1, max: null } },
+  ];
+  assert.deepEqual(model.expansionProvisions(rows, { first: ["X"] }).map((r) => [r.id, r.tier, r.severity]), [["b", "first", "Partial"], ["a", null, "Partial"]], "untiered last; conflicts and values meeting all left out");
+  assert.deepEqual(model.expansionProvisions(null), []);
+});
+
+test("RETROFIT_TIERS: frozen, every id a dataset parameter, each in one tier", () => {
+  const T = model.RETROFIT_TIERS;
+  assert.deepEqual(Object.keys(T), ["structural", "plant", "operational"]);
+  assert.ok(Object.isFrozen(T) && Object.values(T).every(Object.isFrozen));
+  const all = Object.values(T).flat();
+  assert.equal(new Set(all).size, all.length);
+  for (const id of all) assert.ok(DATA.paramById[id], id);
+});
+
+test("shared words for the analysis sections: cross-compliance, path title, factor summary, provision sentence", () => {
+  assert.equal(model.crossText(smfModel()), "One design meets all 6 authorities on 1 of 5 checked values.");
+  assert.equal(model.crossText(smfModel(smf({ facilityValues: {}, roomValues: { "Z-29": { "HVAC-002": { min: 19, max: 21 } } } }))), "This design meets every authority on every checked value.");
+  assert.equal(model.crossText(smfModel(smf({ facilityValues: {}, roomValues: {} }))), null, "nothing checked: no line");
+  const up = model.upgradePath(smfModel(), ["us_fda", "schedule_m"]);
+  assert.equal(model.pathTitle(["us_fda", "schedule_m"], up[0]), "From United States (FDA) and India (Schedule M) to European Union (EU-GMP / PIC/S): 1 change");
+  assert.equal(model.factorSummary({ place: "China (NMPA)", items: [{ failing: true }, { failing: false }] }), "China (NMPA) — 2 critical factors (1 not met)");
+  const p = (strictest, extra = {}) => model.provisionText({ label: "Pressure", room: "Z-29", roomLabel: "Filling", unit: "Pa", strictest, drivingMin: ["eu_gmp"], drivingMax: ["eu_gmp", "china_nmpa"], ...extra });
+  assert.equal(p({ min: 10, max: 15 }), "Design Pressure in 'Filling' for 10–15 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)");
+  assert.equal(p({ min: 20, max: 20 }), "Design Pressure in 'Filling' for 20 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)", "one figure, not 20–20");
+  assert.equal(p({ min: null, max: 5 }, { room: null }), "Design Pressure for at most 5 Pa — set by European Union (EU-GMP / PIC/S), China (NMPA)");
+  assert.deepEqual(model.verdictGroups(smfModel()).map((g) => [g.title, g.verdicts.length]), [["Your markets", 3], ["Also checked", 3]]);
+  assert.deepEqual(model.verdictGroups(model.build(compactOf(demo()), LABELS)).map((g) => g.title), [null], "no targets marked: one plain list");
+});

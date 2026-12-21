@@ -65,7 +65,7 @@ For the browser tests, set `CHROME_PATH`, or run `npx playwright install chromiu
 
 ## Filling the wizard from a PDF
 
-Step 1 has an optional **Fill from a document** panel. Pick a PDF that describes the facility (a room data sheet, specification, printed report, scan or layout drawing):
+Step 1 has an optional **Start from your Site Master File** panel. Pick or drop a PDF that describes the facility: a Site Master File, room data sheet, specification, printed report, scan or layout drawing. A Site Master File (PIC/S PE 008-4 chapters, or India's Appendix-I headings) is recognised: the standards the site holds come from its §1 (GMP inspections and certificates) and are offered for "Standards the site meets today"; facility values are taken only from its §4 (premises, HVAC, water, utilities, equipment), and the review groups rows under its section headings.
 
 - **Read on the planner's computer.** The PDF is never uploaded or stored. pdf.js reads the text of typed pages. Pages without text (scans, image-only drawings) are rendered and read with Tesseract OCR, up to 40 such pages. Limits: 25 MB, 200 pages.
 - **Matched to the dataset's own names.** Values are found in four places:
@@ -75,7 +75,7 @@ Step 1 has an optional **Fill from a document** panel. Pick a PDF that describes
   - short labels on drawings
 
   Units are converted and the conversion is disclosed (sq ft → m², °F → °C, mmWC/inWC → Pa). Synonyms live in one editable file, `intake-vocab.js`.
-- **Reviewed before anything changes.** Every value shows the page and line it came from, a confidence label (High/Medium/Low) and anything it would replace.
+- **Reviewed before anything changes.** Every value shows the page and line it came from, a confidence label where it is Medium or Low (ticked = High) and anything it would replace.
   - Only high-confidence new values start ticked.
   - Different values found for the same field are an unanswered choice.
   - Values that already match the project are only counted.
@@ -87,17 +87,23 @@ Quality depends on how documents word things. Drawings are best-effort, since th
 
 ## Reading the results page
 
-- **Verdict by market first:** one plain line per market (your target markets first, named country-first, e.g. "China (NMPA)"). It sits next to how much was actually checked ("4 of 36 checks have values") and the headline ("4 changes (10 authority-gaps), 1 critical"). A verdict resting on one or two checks says so, and "0 of N met" is never shown when nothing was checked.
-- **Gaps by authority and severity:** a small table with one row per market and Critical / Significant / Minor counts.
+"Benchmark data as of …" sits under the Results heading. Then, top to bottom:
+
+- **Verdict by market:** the headline ("4 changes (10 authority-gaps), 1 critical"), whether one design meets every authority ("One design meets all 6 authorities on 41 of 62 checked values."), and how much was actually checked ("4 of 36 checks have values"). Then one plain line per market, in two groups: **Your markets** and **Also checked**, named country-first, e.g. "China (NMPA)". A verdict resting on one or two checks says so, and "0 of N met" is never shown when nothing was checked.
+- **From <held> to <market>:** for each target market the site doesn't meet today (Step 1, "Standards the site meets today"), only the changes it needs beyond the held standards; top 3, then "Show all". With no standard ticked, one line points back to Step 1 instead. Works for saved results too, but the read-only saved view leaves it out.
 - **What to fix first:** one list, most severe first, then the change that satisfies the most authorities.
-  - Each fix shows a severity rail, a Mandatory tag where it applies, the full suggested change, its source once cited, and a strip of the six authorities filled where it closes a gap. The downloaded report carries every label and source.
+  - Each fix shows a severity rail, a Mandatory tag where it applies, the full suggested change, its source once cited, and a strip of the six authorities, tinted where it closes a gap (no strip when it closes all six). The downloaded report carries every label and source.
   - The top 3 are shown, with "Show all" for the rest; "Mandatory only" filters the list.
   - Advisory (international-standard-only) suggestions are a quiet collapsed group. They never affect a verdict.
 - **Room by authority:** only rooms with a gap, with cells tinted by their worst gap; on phones, one card per room.
+- **What each authority is strict about:** one collapsed group per authority, "China (NMPA) — 3 critical factors (1 not met)": its own gaps, then the critical and significant requirements where it sets the strictest figure.
 - **Entered values against each requirement:** each failing value against every authority's range. The miss is drawn and labelled ("30 m² short"), and a one-sided limit fades out instead of drawing an edge no authority set.
-- **By authority:** one strip per authority. Its bar counts only checked values (met / not met); values that need a value or have no rule set are listed in words.
+- **Keep room to expand:** values that meet your markets but not every authority, as the value to build to and who sets it ("Design Temperature in 'Aseptic Filling' for 18–22 °C — set by …"). Hardest to change later first: Structural, Plant, Operational. The tiers are a proposal awaiting expert confirmation ([`expert-review/retrofit_review.csv`](expert-review/retrofit_review.csv)), and the page says so.
+- **By authority:** one strip per authority. Its bar counts only checked values (met / not met); values that need a value or have no rule set are listed in words. The verdict and gap counts are said once, in the verdict list.
 - **Evidence against your first market (switchable):** one collapsible section per room. Rooms with a failure open by default; requirements without a result are folded away.
 - **Recorded, not checked:** values entered for parameters no authority checks, collapsed at the bottom. Every label and source is in the downloaded report.
+
+Critical factors, the range charts and "Keep room to expand" need the live evaluation: the read-only saved view says "Re-evaluate with current data to see this." The downloaded report carries the verdicts, each path, the fix list, the critical factors, "Keep room to expand" and a by-authority table, in the same words.
 
 Status is always a glyph and a word as well as colour. The words are the same on screen, in the saved view and in the downloaded report: Non-compliant / Has gaps / Meets / Not enough data; Critical / Significant / Minor; Met / Not met / Needs value / No rule set. Every chart has a "View as table" option.
 

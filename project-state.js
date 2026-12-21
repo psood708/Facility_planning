@@ -28,7 +28,7 @@
   const SCALE_SIZES = ["Small", "Medium", "Large"];
 
   const LIMITS = { nameMax: 120, notesMax: 2000, textMax: 2000, batchSizeMax: 120, numberAbsMax: 1e9, bodyBytesMax: 256 * 1024 };
-  const INPUT_KEYS = ["category", "devStage", "specificForms", "targetMarkets", "primaryAuthority", "scaleSize", "batchSize", "selectedRooms", "facilityValues", "roomValues"];
+  const INPUT_KEYS = ["category", "devStage", "specificForms", "targetMarkets", "currentCompliance", "primaryAuthority", "scaleSize", "batchSize", "selectedRooms", "facilityValues", "roomValues"];
   const PROJECT_KEYS = ["name", "notes", "inputs"];
   const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -60,7 +60,7 @@
 
   function defaultState() {
     return {
-      step: 1, category: null, devStage: null, specificForms: [], targetMarkets: ["schedule_m"], primaryAuthority: "schedule_m",
+      step: 1, category: null, devStage: null, specificForms: [], targetMarkets: ["schedule_m"], currentCompliance: [], primaryAuthority: "schedule_m",
       scaleSize: "Medium", batchSize: "", selectedRooms: [], facilityValues: {}, roomValues: {},
     };
   }
@@ -170,9 +170,10 @@
     // saves that include one load without it (never rejected).
     const isAuthority = (k) => hasOwn(DATA.authorityByKey, k);
     const covered = (k) => isAuthority(k) && DATA.authorityByKey[k].covered !== false;
-    const markets = val("targetMarkets");
     const droppable = (k) => typeof k === "string" && isAuthority(k) && !covered(k);
-    out.targetMarkets = checkIdList(Array.isArray(markets) ? markets.filter((k) => !droppable(k)) : markets, isAuthority, "targetMarkets", errors);
+    const authorityList = (k) => { const v = val(k); return checkIdList(Array.isArray(v) ? v.filter((x) => !droppable(x)) : v, isAuthority, k, errors); };
+    out.targetMarkets = authorityList("targetMarkets");
+    out.currentCompliance = authorityList("currentCompliance"); // standards held today; absent in older saves
     if (!hasOwn(raw, "primaryAuthority") || raw.primaryAuthority === null) {
       out.primaryAuthority = out.targetMarkets.find(covered) || null; // saved before the field existed, or before a choice was made
     } else {
